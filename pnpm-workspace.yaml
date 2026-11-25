@@ -9,11 +9,11 @@ packages:
 catalog:
   "@milaboratories/ts-builder": 1.8.0
   "@milaboratories/ts-configs": 1.4.1
-  "@platforma-sdk/workflow-tengo": 6.24.2
-  "@platforma-sdk/block-tools": 2.20.4
-  "@platforma-sdk/model": 1.90.2
-  "@platforma-sdk/ui-vue": 1.90.8
-  "@platforma-sdk/test": 1.90.12
+  "@platforma-sdk/workflow-tengo": 6.24.3
+  "@platforma-sdk/block-tools": 2.21.0
+  "@platforma-sdk/model": 1.90.20
+  "@platforma-sdk/ui-vue": 1.90.21
+  "@platforma-sdk/test": 1.90.22
   "@platforma-sdk/tengo-builder": 4.1.28
   "@platforma-sdk/package-builder": 3.18.1
   "@platforma-sdk/blocks-deps-updater": 2.2.0
@@ -43,6 +43,7 @@ minimumReleaseAgeExclude:
   - "@milaboratories/*"
   - "@platforma-sdk/*"
   - "@platforma-open/*"
+  - "@milaboratories-poc/*"
 allowBuilds:
   # Its postinstall unpacks a MiTool archive in MiTool's own CI only.
   "@platforma-open/milaboratories.software-mitool": false
