@@ -108,9 +108,9 @@ _overlap := func(a, b, runs) {
 // keeps the first alternative on a tie, so error-free reads of `from` can go to
 // `to`, never the reverse. A `to` read with a sequencing error in the bases that
 // tell the two apart matches only `from`. Compares values tag by tag, so it
-// assumes each barcode starts at a fixed read position; a variable-length run
-// before a placeholder, or adjacent placeholders, can overlap rows it does not
-// report.
+// assumes each barcode starts at a fixed read position; a pattern without `^`,
+// a variable-length run before a placeholder, or adjacent placeholders can
+// overlap rows it does not report.
 prefixOverlaps := func(sampleGroupId, rows, runs) {
 	out := []
 	for i, to in rows {

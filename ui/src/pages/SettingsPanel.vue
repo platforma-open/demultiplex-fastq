@@ -148,9 +148,10 @@ function seedDefault() {
       </p>
       <p>
         When a read can match the barcodes of two samples, the main page lists the pair. The check
-        assumes each barcode starts at a fixed position in the read. It does not cover a
-        variable-length run before a barcode, such as <code>^N{0:2}{P5}</code>, or two placeholders
-        side by side, such as <code>{P5}{P7}</code>.
+        assumes each barcode starts at a fixed position in the read. It does not cover a pattern
+        without <code>^</code>, which can match a barcode anywhere in the read, a variable-length
+        run before a barcode, such as <code>^N{0:2}{P5}</code>, or two placeholders side by side,
+        such as <code>{P5}{P7}</code>.
       </p>
     </template>
   </PlTextField>

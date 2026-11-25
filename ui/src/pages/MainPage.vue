@@ -344,7 +344,7 @@ const gridOptions: GridOptions<GroupRow> = {
       tell the two apart goes to the first. To keep such samples apart, add the fixed sequence that
       follows the barcode to the tag pattern.
       <ul>
-        <li v-for="line in barcodeOverlapLines" :key="line">{{ line }}</li>
+        <li v-for="(line, i) in barcodeOverlapLines" :key="i">{{ line }}</li>
       </ul>
     </PlAlert>
     <div :style="{ flex: 1 }">
