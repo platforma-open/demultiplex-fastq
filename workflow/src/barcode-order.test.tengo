@@ -43,6 +43,21 @@ Test_orderRows_usesTotalLengthAcrossTags := func() {
 		"two-tag row that extends the other on one tag comes first")
 }
 
+Test_orderRows_putsKnownBaseBeforeN := func() {
+	rows := [_row("n", ["ACGN"]), _row("t", ["ACGT"])]
+	test.isEqual(["t", "n"], _sampleIds(barcodeOrder.orderRows(rows)),
+		"ACGT precedes ACGN, which would otherwise take its reads")
+}
+
+Test_orderRows_ranksKnownBasesBeforeLength := func() {
+	rows := [_row("nn", ["ACGTNN"]), _row("five", ["ACGTA"])]
+	test.isEqual(["five", "nn"], _sampleIds(barcodeOrder.orderRows(rows)),
+		"5 known bases precede 4 known bases in a longer barcode")
+	rows = [_row("short", ["ACGT"]), _row("nn", ["ACGTNN"])]
+	test.isEqual(["nn", "short"], _sampleIds(barcodeOrder.orderRows(rows)),
+		"equal known bases fall back to length")
+}
+
 Test_prefixOverlaps_reportsExactPrefix := func() {
 	rows := [_row("short", ["ACGTACG"]), _row("long", ["ACGTACGTTG"]), _row("other", ["TTTTTTT"])]
 	test.isEqual([{

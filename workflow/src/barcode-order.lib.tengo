@@ -4,12 +4,29 @@
 slices := import("@platforma-sdk/workflow-tengo:slices")
 text := import("text")
 
+// Bases other than N across a row's values.
+_knownBases := func(row) {
+	n := 0
+	for v in row.values {
+		n += len(v) - text.count(v, "N")
+	}
+	return n
+}
+
 // mitool ranks `||` alternatives by mismatch cost alone and keeps the first on a
-// tie, so a barcode listed before a longer barcode it prefixes takes that
-// barcode's reads. Longest tuple first; tupleKey keeps the order deterministic.
-// tupleKey is the values joined by "_", so its length orders rows by total length.
+// tie, so a less specific barcode listed first takes the reads of a more specific
+// one it also matches: ACGTACG those of ACGTACGTTG, ACGN those of ACGT. Most known
+// bases first, then longest; tupleKey keeps the order deterministic. tupleKey is
+// the values joined by "_", so its length orders rows by total length.
 orderRows := func(rows) {
+	known := {}
+	for r in rows {
+		known[r.tupleKey] = _knownBases(r)
+	}
 	return slices.quickSortFn(rows, func(a, b) {
+		if known[a.tupleKey] != known[b.tupleKey] {
+			return known[a.tupleKey] > known[b.tupleKey]
+		}
 		if len(a.tupleKey) != len(b.tupleKey) {
 			return len(a.tupleKey) > len(b.tupleKey)
 		}
