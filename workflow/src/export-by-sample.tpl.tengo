@@ -116,7 +116,8 @@ self.body(func(inputs) {
 	if !is_undefined(perProcessCPUs) {
 		cpuCount = perProcessCPUs
 	}
-	memSpec := "32GiB"
+	// Measured need is flat.
+	memSpec := "4GiB"
 	if !is_undefined(perProcessMemGB) {
 		memSpec = string(perProcessMemGB) + "GiB"
 	}
