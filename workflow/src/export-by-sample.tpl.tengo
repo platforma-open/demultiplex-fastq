@@ -159,7 +159,7 @@ self.body(func(inputs) {
 			exportCmd = exportCmd.arg(a)
 		}
 
-		exportResult := exportCmd.run()
+		exportResult := exportCmd.oomRetry().run()
 
 		fastqBuilder.add([sampleId, "R1"], exportResult.getFile("R1.fastq.gz"))
 		if isPaired {

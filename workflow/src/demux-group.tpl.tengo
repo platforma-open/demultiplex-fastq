@@ -190,6 +190,7 @@ self.body(func(inputs) {
 		saveFileSet("mics", "^[A-Za-z0-9_]+\\.result\\.mic$").
 		saveStdoutStream().
 		arg("result.mic").
+		oomRetry().
 		run()
 
 	reportsBuilder := pcolumn.resourceMapBuilder(1)
