@@ -71,7 +71,6 @@ export type InputOptions = {
 };
 
 const DRY_RUN_READS_DEFAULT = 100_000;
-const PER_PROCESS_MEM_GB_DEFAULT = 32;
 const PER_PROCESS_CPUS_DEFAULT = 8;
 
 // `${ref.blockId}/${ref.name}` is unique inside one project — PlRef has only
@@ -123,7 +122,8 @@ export const initBlockData = (params?: BlockParams): BlockData => ({
   tagPattern: params?.tagPattern ?? "",
   limitInput: params?.limitInput ?? DRY_RUN_READS_DEFAULT,
   runMode: params?.runMode ?? "full",
-  perProcessMemGB: PER_PROCESS_MEM_GB_DEFAULT,
+  // Unset: each step uses its own memory request.
+  perProcessMemGB: undefined,
   perProcessCPUs: PER_PROCESS_CPUS_DEFAULT,
 });
 
@@ -139,7 +139,7 @@ const dataModel = new DataModelBuilder({ kind })
     tagPattern: "",
     limitInput: v1.limitInput,
     runMode: v1.runMode,
-    perProcessMemGB: PER_PROCESS_MEM_GB_DEFAULT,
+    perProcessMemGB: undefined,
     perProcessCPUs: PER_PROCESS_CPUS_DEFAULT,
   }))
   .init(({ params }) => initBlockData(params));

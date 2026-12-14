@@ -83,7 +83,7 @@ describe("the template round trip", () => {
 
   it("does not carry resource allocation", () => {
     const restored = roundTrip({ ...configured, perProcessMemGB: 128, perProcessCPUs: 64 });
-    expect(restored.perProcessMemGB).toBe(32);
+    expect(restored.perProcessMemGB).toBeUndefined();
     expect(restored.perProcessCPUs).toBe(8);
   });
 });
