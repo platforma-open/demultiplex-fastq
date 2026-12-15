@@ -15,9 +15,12 @@ _knownBases := func(row) {
 
 // mitool ranks `||` alternatives by mismatch cost alone and keeps the first on a
 // tie, so a less specific barcode listed first takes the reads of a more specific
-// one it also matches: ACGTACG those of ACGTACGTTG, ACGN those of ACGT. Most known
-// bases first, then longest; tupleKey keeps the order deterministic. tupleKey is
-// the values joined by "_", so its length orders rows by total length.
+// one it also matches: ACGTACG those of ACGTACGTTG. Most known bases first. On a
+// tie, shortest (fewest N) first: mitool names a sample by the bases it read, so
+// a read captured by an N row matches no declared barcode and is dropped, and
+// ACGTNN listed first would drop every read of ACGT. tupleKey keeps the order
+// deterministic. tupleKey is the values joined by "_", so its length orders rows
+// by total length.
 orderRows := func(rows) {
 	known := {}
 	for r in rows {
@@ -28,7 +31,7 @@ orderRows := func(rows) {
 			return known[a.tupleKey] > known[b.tupleKey]
 		}
 		if len(a.tupleKey) != len(b.tupleKey) {
-			return len(a.tupleKey) > len(b.tupleKey)
+			return len(a.tupleKey) < len(b.tupleKey)
 		}
 		return a.tupleKey < b.tupleKey
 	})
