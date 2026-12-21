@@ -153,14 +153,14 @@ self.body(func(inputs) {
 	if !is_undefined(perProcessCPUs) {
 		cpuCount = perProcessCPUs
 	}
-	memSpec := resources.memoryBytes(perProcessMemGB, 32)
+	memBytes := resources.memoryBytes(perProcessMemGB, 32)
 
 	parse := resources.builder().
 		printErrStreamToStdout().
 		env("MI_PROGRESS_PREFIX", progressPrefix).
 		software(mitoolSw).
 		cpu(cpuCount).
-		mem(memSpec).
+		mem(memBytes).
 		arg("parse").
 		arg("--pattern").arg(expandedPattern).
 		arg("--threads").argWithVar("{system.cpu}").

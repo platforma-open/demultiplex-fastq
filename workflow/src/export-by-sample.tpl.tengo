@@ -117,7 +117,7 @@ self.body(func(inputs) {
 		cpuCount = perProcessCPUs
 	}
 	// Measured need is flat.
-	memSpec := resources.memoryBytes(perProcessMemGB, 4)
+	memBytes := resources.memoryBytes(perProcessMemGB, 4)
 
 	for sampleId in maps.getKeys(sampleToMics) {
 		micEntries := sampleToMics[sampleId]
@@ -134,7 +134,7 @@ self.body(func(inputs) {
 			env("MI_PROGRESS_PREFIX", progressPrefix).
 			software(mitoolSw).
 			cpu(cpuCount).
-			mem(memSpec).
+			mem(memBytes).
 			arg("export-fastq").
 			arg("--output-file").arg("R1.fastq.gz").arg("R1").saveFile("R1.fastq.gz")
 
