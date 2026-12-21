@@ -1,0 +1,21 @@
+exec := import("@platforma-sdk/workflow-tengo:exec")
+limits := import("@platforma-sdk/workflow-tengo:exec.limits")
+queues := import("@platforma-sdk/workflow-tengo:exec.constants")
+units := import("@platforma-sdk/workflow-tengo:units")
+
+// The retry planner accepts integer bytes, including for fractional GiB settings.
+memoryBytes := func(overrideGiB, defaultGiB) {
+	gib := is_undefined(overrideGiB) ? defaultGiB : overrideGiB
+	return int(gib * units.GiB)
+}
+
+// Without OOM reporting the SDK starts with the largest retry allocation.
+builder := func() {
+	cmd := exec.builder()
+	if limits.oomFallbacksSupported(queues.HEAVY_QUEUE) {
+		cmd.oomRetry()
+	}
+	return cmd
+}
+
+export { builder: builder, memoryBytes: memoryBytes }

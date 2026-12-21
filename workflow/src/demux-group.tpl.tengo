@@ -23,7 +23,7 @@
 self := import("@platforma-sdk/workflow-tengo:tpl.light")
 ll := import("@platforma-sdk/workflow-tengo:ll")
 smart := import("@platforma-sdk/workflow-tengo:smart")
-exec := import("@platforma-sdk/workflow-tengo:exec")
+resources := import(":resources")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 pConstants := import("@platforma-sdk/workflow-tengo:pframes.constants")
 pcolumn := import("@platforma-sdk/workflow-tengo:pframes.pcolumn")
@@ -153,12 +153,9 @@ self.body(func(inputs) {
 	if !is_undefined(perProcessCPUs) {
 		cpuCount = perProcessCPUs
 	}
-	memSpec := "32GiB"
-	if !is_undefined(perProcessMemGB) {
-		memSpec = string(perProcessMemGB) + "GiB"
-	}
+	memSpec := resources.memoryBytes(perProcessMemGB, 32)
 
-	parse := exec.builder().
+	parse := resources.builder().
 		printErrStreamToStdout().
 		env("MI_PROGRESS_PREFIX", progressPrefix).
 		software(mitoolSw).
@@ -190,7 +187,6 @@ self.body(func(inputs) {
 		saveFileSet("mics", "^[A-Za-z0-9_]+\\.result\\.mic$").
 		saveStdoutStream().
 		arg("result.mic").
-		oomRetry().
 		run()
 
 	reportsBuilder := pcolumn.resourceMapBuilder(1)
