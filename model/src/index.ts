@@ -72,8 +72,8 @@ export type InputOptions = {
 
 export type OverlapSide = { sampleId: string; barcodes: string[] };
 
-// Pairs of samples in one sampleGroup that a read can match both of. Such a read
-// goes to `to`. `barcodes` follow `tags` order.
+// Potential overlaps within a group. MiTool tries `to` before `from` for
+// paired reads. Barcode values follow `tags` order.
 export type BarcodeOverlaps = {
   tags: string[];
   pairs: { sampleGroupId: string; from: OverlapSide; to: OverlapSide }[];
@@ -87,7 +87,9 @@ const PER_PROCESS_CPUS_DEFAULT = 8;
 // these two semantic fields beyond the `__isRef` tag.
 export const refKey = (ref: PlRef): string => `${ref.blockId}/${ref.name}`;
 
-const PLACEHOLDER_RE = /\{([A-Za-z0-9]+)\}/g;
+// Consume fixed counts before matching placeholders. Samples & Data allows numeric
+// tag names, so {20} alone is a tag while N{20} is a repeat. See tag-pattern.lib.tengo.
+const PLACEHOLDER_RE = /[A-Za-z<>]\{[0-9]+\}|\{([A-Za-z0-9]+)\}/g;
 
 // A tag may appear once per mate: on both mates it means "the same barcode on R1 and R2".
 export function parsePlaceholders(pattern: string): { used: string[]; duplicate?: string } {
@@ -96,6 +98,7 @@ export function parsePlaceholders(pattern: string): { used: string[]; duplicate?
     const seenOnSide = new Set<string>();
     for (const m of side.matchAll(PLACEHOLDER_RE)) {
       const name = m[1];
+      if (!name) continue;
       if (seenOnSide.has(name)) return { used: ordered, duplicate: name };
       seenOnSide.add(name);
       if (!ordered.includes(name)) ordered.push(name);

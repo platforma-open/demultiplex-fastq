@@ -166,3 +166,21 @@ Test_fixedRuns_doesNotConfuseS1WithS10 := func() {
 	test.isEqual([], runs[0], "{S10}A does not pin S1")
 	test.isEqual(["A"], runs[9], "{S10}A pins S10")
 }
+
+Test_concreteRowsPrecedeMoreSpecificWildcards := func() {
+	rows := [_row("wild", ["ACGTACGTNG"]), _row("concrete", ["ACGTACG"])]
+	test.isEqual(["concrete", "wild"], _sampleIds(barcodeOrder.orderRows(rows)),
+		"a wildcard capture cannot be looked up by its declared key")
+	rows = [_row("wild", ["ACGT", "GGnn"]), _row("concrete", ["ACGT", "GG"])]
+	test.isEqual(["concrete", "wild"], _sampleIds(barcodeOrder.orderRows(rows)),
+		"lowercase wildcards on any tag have the same risk")
+}
+
+Test_fixedRuns_lookThroughCaptureBoundaries := func() {
+	rows := [_row("short", ["ACGT"]), _row("long", ["ACGTGG"])]
+	for pattern in ["^{S1}(R1:TT*)", "^{S1}(UMI:T)T(R1:*)", "^{S1}(R1:N{1}T*)"] {
+		test.isEqual([], _overlaps(rows, barcodeOrder.fixedRuns(pattern, ["S1"])), pattern)
+	}
+	test.isEqual(1, len(_overlaps(rows, barcodeOrder.fixedRuns("^{S1}(R1:GG*)", ["S1"]))),
+		"compatible fixed bases inside a capture still overlap")
+}

@@ -212,7 +212,7 @@ const barcodeOverlapLines = computed<string[]>(() => {
     .slice(0, MAX_OVERLAP_LINES)
     .map(
       (p) =>
-        `${groupLabels[p.sampleGroupId] ?? p.sampleGroupId}: ${side(p.from)} can lose reads to ${side(p.to)}`,
+        `${groupLabels[p.sampleGroupId] ?? p.sampleGroupId}: ${side(p.from)} may lose reads to ${side(p.to)}`,
     );
   const hidden = overlaps.pairs.length - lines.length;
   return hidden > 0 ? [...lines, `…and ${hidden} more ${hidden === 1 ? "pair" : "pairs"}`] : lines;
@@ -339,10 +339,10 @@ const gridOptions: GridOptions<GroupRow> = {
       </PlBtnGhost>
     </template>
     <PlAlert v-if="barcodeOverlapLines.length > 0" type="warn" label="Overlapping barcodes">
-      In each pair below, some reads match the barcodes of both samples. Such reads are assigned to
-      the second sample, and a read of the second sample with a sequencing error in the bases that
-      tell the two apart goes to the first. To keep such samples apart, add the fixed sequence that
-      follows the barcode to the tag pattern.
+      These barcodes may match the same read. The full pattern and other matching barcodes determine
+      which sample receives it. Sequencing errors can cause misassignment or leave a read unmatched.
+      If a known sequence follows the barcode, include it in the pattern to help distinguish
+      samples.
       <ul>
         <li v-for="(line, i) in barcodeOverlapLines" :key="i">{{ line }}</li>
       </ul>

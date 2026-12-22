@@ -4,34 +4,28 @@
 slices := import("@platforma-sdk/workflow-tengo:slices")
 text := import("text")
 
-// Bases other than N across a row's values.
-_knownBases := func(row) {
-	n := 0
-	for v in row.values {
-		n += len(v) - text.count(v, "N")
-	}
-	return n
-}
-
-// mitool ranks `||` alternatives by mismatch cost alone and keeps the first on a
-// tie, so a less specific barcode listed first takes the reads of a more specific
-// one it also matches: ACGTACG those of ACGTACGTTG. Most known bases first. On a
-// tie, shortest (fewest N) first: mitool names a sample by the bases it read, so
-// a read captured by an N row matches no declared barcode and is dropped, and
-// ACGTNN listed first would drop every read of ACGT. tupleKey keeps the order
-// deterministic. tupleKey is the values joined by "_", so its length orders rows
-// by total length.
+// MiTool keeps the first paired alternative on equal mismatch cost. Prefer
+// concrete tuples: a wildcard captures the observed bases, which need not
+// have a declared export key. Within each class prefer more known bases,
+// then fewer wildcards. All tuples have the same number of separators.
 orderRows := func(rows) {
-	known := {}
+	wildcards := {}
 	for r in rows {
-		known[r.tupleKey] = _knownBases(r)
+		wildcards[r.tupleKey] = text.count(text.to_upper(r.tupleKey), "N")
 	}
 	return slices.quickSortFn(rows, func(a, b) {
-		if known[a.tupleKey] != known[b.tupleKey] {
-			return known[a.tupleKey] > known[b.tupleKey]
+		an := wildcards[a.tupleKey]
+		bn := wildcards[b.tupleKey]
+		if (an == 0) != (bn == 0) {
+			return an == 0
 		}
-		if len(a.tupleKey) != len(b.tupleKey) {
-			return len(a.tupleKey) < len(b.tupleKey)
+		ak := len(a.tupleKey) - an
+		bk := len(b.tupleKey) - bn
+		if ak != bk {
+			return ak > bk
+		}
+		if an != bn {
+			return an < bn
 		}
 		return a.tupleKey < b.tupleKey
 	})
@@ -60,10 +54,13 @@ _expandRun := func(run) {
 // X{n} expanded. A run stops at anything of variable or unknown content,
 // including a base with a range such as T{0:2}. Empty runs are left out.
 fixedRuns := func(canonicalPattern, canonicalNames) {
+	// Capture boundaries consume no bases. Keep the enclosed motif, including
+	// any variable-length token that stops the fixed run.
+	pattern := text.re_replace("\\([A-Za-z0-9_]+:|\\)", canonicalPattern, "")
 	out := []
 	for name in canonicalNames {
 		runs := []
-		matches := text.re_find("\\{" + name + "\\}((?:[ACGTN](?:\\{[0-9]+\\})?)*)((?:\\{[0-9]*:)?)", canonicalPattern, -1)
+		matches := text.re_find("\\{" + name + "\\}((?:[ACGTN](?:\\{[0-9]+\\})?)*)((?:\\{[0-9]*:)?)", pattern, -1)
 		if !is_undefined(matches) {
 			for m in matches {
 				run := _expandRun(m[1].text)
@@ -125,9 +122,8 @@ _overlap := func(a, b, runs) {
 }
 
 // Sample pairs a read can match both of. `rows` are in alternative order; mitool
-// keeps the first alternative on a tie, so error-free reads of `from` can go to
-// `to`, never the reverse. A `to` read with a sequencing error in the bases that
-// tell the two apart matches only `from`. Compares values tag by tag, so it
+// prefers earlier paired alternatives on ties. Other alternatives may also
+// match. The check compares values tag by tag, so it
 // assumes each barcode starts at a fixed read position; a pattern without `^`,
 // a variable-length run before a placeholder, or adjacent placeholders can
 // overlap rows it does not report.

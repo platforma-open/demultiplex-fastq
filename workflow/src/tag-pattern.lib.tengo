@@ -5,6 +5,26 @@
 
 text := import("text")
 
+// Replace user tags in one pass so a generated S1 cannot be mistaken for a
+// user tag. Match fixed counts first, as in the model's parsePlaceholders.
+canonicalize := func(pattern, tags, names) {
+	replacements := {}
+	for i, tag in tags {
+		replacements["{" + tag + "}"] = "{" + names[i] + "}"
+	}
+	out := ""
+	pos := 0
+	for m in text.re_find(`[A-Za-z<>]\{[0-9]+\}|\{[A-Za-z0-9]+\}`, pattern, -1) {
+		token := m[0]
+		replacement := replacements[token.text]
+		if !is_undefined(replacement) {
+			out += pattern[pos:token.begin] + replacement
+			pos = token.end
+		}
+	}
+	return out + pattern[pos:]
+}
+
 _substitute := func(side, names, values, literalNames) {
 	out := side
 	for i, name in names {
@@ -33,5 +53,6 @@ expand := func(r1Side, r2Side, names, values) {
 }
 
 export {
+	canonicalize: canonicalize,
 	expand: expand
 }

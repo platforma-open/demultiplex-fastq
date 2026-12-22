@@ -25,6 +25,7 @@ exportBySampleTpl := assets.importTemplate(":export-by-sample")
 flattenWithGroupTpl := assets.importTemplate(":flatten-with-group")
 qcTpl := assets.importTemplate(":qc")
 barcodeOrder := import(":barcode-order")
+patterns := import(":tag-pattern")
 
 self.defineOutputs(
 	"demultiplexedFastqSpec", "demultiplexedFastqData",
@@ -128,27 +129,11 @@ self.body(func(inputs) {
 	// usedTags is lex-sorted by the model — its position in the sorted list
 	// defines the S-tag index. Both the pattern and the per-row barcode tuples
 	// are projected into S-index order before reaching demux-group.
-	//
-	// Substitution is two-phase to avoid the cascade trap where a user tag name
-	// equals a future canonical name (e.g. usedTags=["A","S1"], canonicals=
-	// ["S1","S2"]; replacing {A}→{S1} first would then have iter 1 rewrite the
-	// freshly-introduced {S1} to {S2}). Phase 1 maps user tokens to opaque
-	// sentinels that cannot collide with canonical names; phase 2 maps
-	// sentinels to canonicals.
 	canonicalNames := []
-	canonicalPattern := tagPattern
-	for i, t in usedTags {
-		canonical := "S" + string(i + 1)
-		canonicalNames = append(canonicalNames, canonical)
-		// Sentinel: leading `_` makes it impossible to collide with `S<i>` and
-		// the `{[A-Za-z0-9]+}` placeholder grammar in user patterns.
-		sentinel := "{__demux_T" + string(i) + "__}"
-		canonicalPattern = text.replace(canonicalPattern, "{" + string(t) + "}", sentinel, -1)
+	for i, _ in usedTags {
+		canonicalNames = append(canonicalNames, "S" + string(i + 1))
 	}
-	for i := 0; i < len(usedTags); i++ {
-		sentinel := "{__demux_T" + string(i) + "__}"
-		canonicalPattern = text.replace(canonicalPattern, sentinel, "{" + canonicalNames[i] + "}", -1)
-	}
+	canonicalPattern := patterns.canonicalize(tagPattern, usedTags, canonicalNames)
 
 	// Decode rules: { json([groupId, sampleId]) -> JSON-encoded Array<Record<TagName, Barcode>> }.
 	// Project to usedTags only, drop incomplete alternatives, accumulate per group.
@@ -208,7 +193,11 @@ self.body(func(inputs) {
 				seenForGroup = {}
 			}
 			existingSampleId := seenForGroup[tupleKey]
-			if !is_undefined(existingSampleId) && existingSampleId != sampleId {
+			// Distinct rules can collapse to one tuple when unused tags are omitted.
+			if existingSampleId == sampleId {
+				continue
+			}
+			if !is_undefined(existingSampleId) {
 				ll.panic(
 					"barcode-tuple conflict in sampleGroup %s: tuple %v maps to both sample %s and sample %s",
 					groupId, values, existingSampleId, sampleId)

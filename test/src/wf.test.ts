@@ -1,9 +1,10 @@
+import { gunzipSync } from "node:zlib";
 import type { BlockData, platforma } from "@platforma-open/milaboratories.demultiplex-fastq.model";
 import { SamplesAndDataBlockPointer } from "@platforma-open/milaboratories.samples-and-data";
 import type { PlRef } from "@platforma-sdk/model";
 import { isPlRef, readOutput, uniquePlId, wrapOutputs } from "@platforma-sdk/model";
-import type { ML, RawHelpers } from "@platforma-sdk/test";
-import { awaitStableState, blockTest } from "@platforma-sdk/test";
+import type { RawHelpers } from "@platforma-sdk/test";
+import { ML, awaitStableState, blockTest } from "@platforma-sdk/test";
 import { DemultiplexFastqBlockPointer as myBlockSpec } from "this-block";
 
 function defined<T>(value: T | undefined, what: string): T {
@@ -11,7 +12,12 @@ function defined<T>(value: T | undefined, what: string): T {
   return value;
 }
 
-function firstOptionRef(inputOptions: unknown): PlRef {
+// Before the first run, the block state is untyped.
+async function firstOptionRef(project: ML.Project, blockId: string): Promise<PlRef> {
+  const state = await awaitStableState(project.getBlockState(blockId), 30000);
+  const inputOptions = readOutput(
+    defined(defined(state.outputs, "outputs").inputOptions, "inputOptions"),
+  );
   if (typeof inputOptions !== "object" || inputOptions === null || !("options" in inputOptions)) {
     throw new Error(`inputOptions has no options: ${JSON.stringify(inputOptions)}`);
   }
@@ -25,10 +31,10 @@ function firstOptionRef(inputOptions: unknown): PlRef {
   return ref;
 }
 
-type MultiplexedSample = { label: string; barcode: string };
+type MultiplexedSample = { label: string; barcode: string; extraIndices?: string[] };
 
 // Adds and runs Samples & Data with one paired-end group read from
-// `assets/<fixture>_R{1,2}.fastq.gz`: one rule per sample on tag BC. Returns the
+// `assets/<fixture>_R{1,2}.fastq.gz`: optional extra rules differ only on a second index. Returns the
 // group id and the sample ids in `samples` order.
 async function addMultiplexedSamples(
   project: ML.Project,
@@ -36,6 +42,7 @@ async function addMultiplexedSamples(
   fixture: string,
   samples: MultiplexedSample[],
 ): Promise<{ groupId: string; sampleIds: string[] }> {
+  const dual = samples.some((sample) => sample.extraIndices);
   const sndBlockId = await project.addBlock("Samples & Data", SamplesAndDataBlockPointer);
   const groupId = uniquePlId();
   const sampleIds = samples.map(() => uniquePlId());
@@ -61,13 +68,15 @@ async function addMultiplexedSamples(
             groupLabels: { [groupId]: "Pool" },
             sampleGroups: { [groupId]: labels },
             data: { [groupId]: { R1: r1Handle, R2: r2Handle } },
-            barcodeTags: ["BC"],
-            barcodeRules: sampleIds.map((sampleId, i) => ({
-              ruleId: `r-${samples[i].label}`,
-              sampleGroupId: groupId,
-              sampleId,
-              barcodes: { BC: samples[i].barcode },
-            })),
+            barcodeTags: dual ? ["BC", "Index"] : ["BC"],
+            barcodeRules: samples.flatMap(({ label, barcode, extraIndices }, i) =>
+              (extraIndices ?? ["A"]).map((index) => ({
+                ruleId: `r-${label}-${index}`,
+                sampleGroupId: groupId,
+                sampleId: sampleIds[i],
+                barcodes: dual ? { BC: barcode, Index: index } : { BC: barcode },
+              })),
+            ),
           },
         },
       ],
@@ -140,18 +149,14 @@ blockTest(
       groupId,
       sampleIds: [shortId, longId, otherId],
     } = await addMultiplexedSamples(project, helpers, "prefix_barcodes", [
-      { label: "short", barcode: "ACGTACG" },
-      { label: "long", barcode: "ACGTACGTTG" },
+      // Projecting away Index must produce one warning, not five times four.
+      { label: "short", barcode: "ACGTACG", extraIndices: ["AA", "AC", "AG", "AT", "CA"] },
+      { label: "long", barcode: "ACGTACGTTG", extraIndices: ["AA", "AC", "AG", "AT"] },
       { label: "other", barcode: "TGCATGC" },
     ]);
     const demuxBlockId = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
 
-    // The rules column reaches the demux block through the result pool, as in the UI. The block
-    // has not run, so its state is untyped; only the ref is narrowed.
-    const optionsState = await awaitStableState(project.getBlockState(demuxBlockId), 30000);
-    const inputRef = firstOptionRef(
-      readOutput(defined(defined(optionsState.outputs, "outputs").inputOptions, "inputOptions")),
-    );
+    const inputRef = await firstOptionRef(project, demuxBlockId);
 
     const outputs = await runDemux(
       project,
@@ -179,6 +184,65 @@ blockTest(
         },
       ],
     });
+
+    // A captured GG still constrains the match. The long barcode continues
+    // with TT after the short prefix, so no read can match both alternatives.
+    const captured = await runDemux(
+      project,
+      helpers,
+      demuxBlockId,
+      inputRef,
+      "^{BC}(R1:GG*)\\^(R2:*)",
+    );
+    expect(captured.barcodeOverlaps).toEqual({ tags: ["BC"], pairs: [] });
+    expect(matchedBySample(captured)[longId]).toBe(1);
+  },
+);
+
+blockTest(
+  "a wildcard extension cannot take concrete reads from QC or the exported FASTQ",
+  { timeout: 600000 },
+  async ({ rawPrj: project, helpers, expect, pl, ml, createTree }) => {
+    const {
+      sampleIds: [shortId],
+    } = await addMultiplexedSamples(project, helpers, "prefix_barcodes", [
+      { label: "short", barcode: "ACGTACG" },
+      { label: "wildcard", barcode: "ACGTACGTNG" },
+    ]);
+    const blockId = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
+    const inputRef = await firstOptionRef(project, blockId);
+    // Exercise the default pattern through the model, including the fixed N{20} repeat.
+    const outputs = await runDemux(
+      project,
+      helpers,
+      blockId,
+      inputRef,
+      "^{BC}N{0:2}(R1:*)\\^N{20}(R2:*)",
+    );
+    expect(matchedBySample(outputs)[shortId]).toBe(70);
+
+    // MiTool can report a match even when the captured key has no export.
+    for (const mate of ["R1", "R2"]) {
+      const file = await pl.withReadTx("readExportedFastq", async (tx) => {
+        let resourceId = project.rid;
+        for (const fieldName of [
+          `${blockId}-prodOutput`,
+          "demultiplexedFastq",
+          JSON.stringify([shortId, mate]),
+        ]) {
+          const { value } = await tx.getField({ resourceId, fieldName });
+          resourceId = ML.ensureSignedResourceIdNotNull(value);
+        }
+        return resourceId;
+      });
+      const tree = await createTree(file);
+      const { handle } = await awaitStableState(
+        ml.internalDriverKit.blobDriver.getOnDemandBlob(tree.entry()),
+        30000,
+      );
+      const fastq = gunzipSync(await ml.internalDriverKit.blobDriver.getContent(handle)).toString();
+      expect(fastq.trimEnd().split("\n")).toHaveLength(70 * 4);
+    }
   },
 );
 
@@ -200,10 +264,7 @@ blockTest(
     const r1OnlyBlockId = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
     const bothBlockId = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
 
-    const optionsState = await awaitStableState(project.getBlockState(bothBlockId), 30000);
-    const inputRef = firstOptionRef(
-      readOutput(defined(defined(optionsState.outputs, "outputs").inputOptions, "inputOptions")),
-    );
+    const inputRef = await firstOptionRef(project, bothBlockId);
 
     // R1 only: each chimera goes to its R1 barcode's sample.
     const r1Only = await runDemux(

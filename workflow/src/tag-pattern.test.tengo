@@ -30,3 +30,15 @@ Test_expand_singleEndHasNoR2Side := func() {
 		tagPattern.expand("^{S1}(R1:*)", "", ["S1"], ["ACCTTCG"]),
 		"single-end pattern captures every tag")
 }
+
+Test_canonicalize_preservesNumericRepetitions := func() {
+	test.isEqual("^{S1}N{20}(R1:*)\\^N{20}{S1}(R2:*)",
+		tagPattern.canonicalize("^{20}N{20}(R1:*)\\^N{20}{20}(R2:*)", ["20"], ["S1"]),
+		"only numeric placeholders become S-tags")
+}
+
+Test_canonicalize_doesNotRewriteNewTags := func() {
+	test.isEqual("^{S1}{S2}(R1:*)",
+		tagPattern.canonicalize("^{A}{S1}(R1:*)", ["A", "S1"], ["S1", "S2"]),
+		"user tag S1 cannot replace the canonical name assigned to A")
+}
