@@ -31,20 +31,26 @@ orderRows := func(rows) {
 	})
 }
 
-// "N{3}GA{2}" -> "NNNGAA".
+_base := `[ACGTN](?:\{[0-9:]+\})?`
+
+// Both G{2} and G{2:2} require GG. Stop before a variable or open range.
 _expandRun := func(run) {
-	out := ""
-	tokens := text.re_find("[ACGTN]\\{[0-9]+\\}|[ACGTN]", run, -1)
-	if is_undefined(tokens) {
-		return out
+	if run == "" {
+		return ""
 	}
-	for t in tokens {
+	out := ""
+	for t in text.re_find(_base, run, -1) {
 		tok := t[0].text
-		if len(tok) > 1 {
-			out += text.repeat(tok[0:1], int(tok[2:len(tok) - 1]))
-		} else {
+		if len(tok) == 1 {
 			out += tok
+			continue
 		}
+		bounds := text.split(tok[2:len(tok) - 1], ":")
+		min := bounds[0] == "" ? 0 : int(bounds[0])
+		if len(bounds) > 1 && (bounds[1] == "" || int(bounds[1]) != min) {
+			break
+		}
+		out += text.repeat(tok[:1], min)
 	}
 	return out
 }
@@ -60,14 +66,10 @@ fixedRuns := func(canonicalPattern, canonicalNames) {
 	out := []
 	for name in canonicalNames {
 		runs := []
-		matches := text.re_find("\\{" + name + "\\}((?:[ACGTN](?:\\{[0-9]+\\})?)*)((?:\\{[0-9]*:)?)", pattern, -1)
+		matches := text.re_find(`\{` + name + `\}((?:` + _base + `)*)`, pattern, -1)
 		if !is_undefined(matches) {
 			for m in matches {
 				run := _expandRun(m[1].text)
-				// `{n:` right after the run is a range on its last base.
-				if m[2].text != "" && run != "" {
-					run = run[:len(run) - 1]
-				}
 				if run != "" {
 					runs = append(runs, run)
 				}
@@ -121,19 +123,19 @@ _overlap := func(a, b, runs) {
 	return true
 }
 
-// Sample pairs a read can match both of. `rows` are in alternative order; mitool
-// prefers earlier paired alternatives on ties. Other alternatives may also
-// match. The check compares values tag by tag, so it
-// assumes each barcode starts at a fixed read position; a pattern without `^`,
-// a variable-length run before a placeholder, or adjacent placeholders can
-// overlap rows it does not report.
-prefixOverlaps := func(sampleGroupId, rows, runs) {
-	out := []
+// Compare rows in paired alternative order. This assumes fixed barcode starts.
+// Count all pairs, but keep only the first 20 across all groups so the warning
+// resource stays small even when most barcodes overlap.
+addPrefixOverlaps := func(summary, sampleGroupId, rows, runs) {
 	for i, to in rows {
 		for j := i + 1; j < len(rows); j++ {
 			from := rows[j]
-			if _overlap(to, from, runs) {
-				out = append(out, {
+			if !_overlap(to, from, runs) {
+				continue
+			}
+			summary.total += 1
+			if len(summary.pairs) < 20 {
+				summary.pairs = append(summary.pairs, {
 					sampleGroupId: sampleGroupId,
 					from: { sampleId: from.sampleId, barcodes: from.values },
 					to: { sampleId: to.sampleId, barcodes: to.values }
@@ -141,11 +143,10 @@ prefixOverlaps := func(sampleGroupId, rows, runs) {
 			}
 		}
 	}
-	return out
 }
 
 export {
 	orderRows: orderRows,
 	fixedRuns: fixedRuns,
-	prefixOverlaps: prefixOverlaps
+	addPrefixOverlaps: addPrefixOverlaps
 }

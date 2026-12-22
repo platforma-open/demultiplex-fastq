@@ -5,31 +5,18 @@
 
 text := import("text")
 
-_substitute := func(side, names, values, literalNames) {
-	out := side
-	for i, name in names {
-		replacement := "(" + name + ":" + values[i] + ")"
-		if literalNames[name] {
-			replacement = values[i]
-		}
-		out = text.replace(out, "{" + name + "}", replacement, -1)
-	}
-	return out
-}
-
-// `r2Side` is "" for single-end input.
+// An empty R2 side denotes single-end input.
 expand := func(r1Side, r2Side, names, values) {
-	r1 := _substitute(r1Side, names, values, {})
-	if r2Side == "" {
-		return r1
-	}
-	onR1 := {}
-	for name in names {
-		if text.contains(r1Side, "{" + name + "}") {
-			onR1[name] = true
+	for i, name in names {
+		token := "{" + name + "}"
+		capture := "(" + name + ":" + values[i] + ")"
+		if r2Side != "" {
+			replacement := text.contains(r1Side, token) ? values[i] : capture
+			r2Side = text.replace(r2Side, token, replacement, -1)
 		}
+		r1Side = text.replace(r1Side, token, capture, -1)
 	}
-	return r1 + "\\" + _substitute(r2Side, names, values, onR1)
+	return r2Side == "" ? r1Side : r1Side + "\\" + r2Side
 }
 
 export {

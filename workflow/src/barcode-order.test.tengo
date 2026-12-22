@@ -11,7 +11,9 @@ _open := [[], []]
 
 // Overlaps of `rows` taken in alternative order.
 _overlaps := func(rows, runs) {
-	return barcodeOrder.prefixOverlaps("g1", barcodeOrder.orderRows(rows), runs)
+	summary := {total: 0, pairs: []}
+	barcodeOrder.addPrefixOverlaps(summary, "g1", barcodeOrder.orderRows(rows), runs)
+	return summary.pairs
 }
 
 _sampleIds := func(rows) {
@@ -183,4 +185,38 @@ Test_fixedRuns_lookThroughCaptureBoundaries := func() {
 	}
 	test.isEqual(1, len(_overlaps(rows, barcodeOrder.fixedRuns("^{S1}(R1:GG*)", ["S1"]))),
 		"compatible fixed bases inside a capture still overlap")
+}
+
+Test_fixedRuns_equalBoundsMatchFixedCounts := func() {
+	rows := [_row("short", ["ACGT"]), _row("long", ["ACGTTT"])]
+	runs := barcodeOrder.fixedRuns("^{S1}G{2:2}(R1:*)", ["S1"])
+	test.isEqual(barcodeOrder.fixedRuns("^{S1}G{2}(R1:*)", ["S1"]), runs, "both require GG")
+	test.isEqual([], _overlaps(rows, runs), "GG separates the two barcodes")
+	test.isEqual(runs, barcodeOrder.fixedRuns("^{S1}T{:0}G{02:2}(R1:*)", ["S1"]),
+		"MiTool defaults an omitted minimum to zero and compares counts numerically")
+	test.isEqual([["NNG"]], barcodeOrder.fixedRuns("^{S1}(R1:N{2:2}GT{1:}*)", ["S1"]),
+		"keep fixed bases up to the open range")
+}
+
+Test_overlapPreview_countsAllPairsAcrossGroups := func() {
+	summary := {total: 0, pairs: []}
+	barcodeOrder.addPrefixOverlaps(summary, "first", [_row("a", ["AA"]), _row("b", ["A"])], [[]])
+	// All 256 eight-base A/N barcodes are compatible with one another.
+	values := [""]
+	for i := 0; i < 8; i++ {
+		next := []
+		for v in values {
+			next = append(next, v + "A", v + "N")
+		}
+		values = next
+	}
+	rows := []
+	for v in values {
+		rows = append(rows, _row(v, [v]))
+	}
+	barcodeOrder.addPrefixOverlaps(summary, "second", rows, [[]])
+	test.isEqual(32641, summary.total, "one pair plus 256 choose 2")
+	test.isEqual(20, len(summary.pairs), "the limit applies across all groups")
+	test.isEqual("first", summary.pairs[0].sampleGroupId, "keep earlier groups")
+	test.isEqual("second", summary.pairs[19].sampleGroupId, "fill the remaining slots")
 }

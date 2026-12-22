@@ -19,7 +19,7 @@ tupleKey := func(sampleKey) {
 
 // addPerSampleMatched folds one group's perSampleMatched entries into flat, keyed by
 // the JSON-encoded [sampleGroupId, sampleId] pair. An entry whose tuple is absent from
-// t2s is dropped silently, matching export-by-sample. Mutates and returns flat.
+// t2s is dropped silently, matching export-by-sample. Updates flat in place.
 addPerSampleMatched := func(flat, sampleGroupId, perSample, t2s) {
 	for entry in perSample {
 		ll.assert(is_map(entry) && is_array(entry.sampleKey),
@@ -39,7 +39,6 @@ addPerSampleMatched := func(flat, sampleGroupId, perSample, t2s) {
 		}
 		flat[key] = prevMatched + entry.matched
 	}
-	return flat
 }
 
 export {

@@ -75,17 +75,13 @@ const tagPatternHelper = computed<string | undefined>(() => {
   return `Available placeholders: ${declaredTags.value.map((t) => `{${t}}`).join(", ")}.`;
 });
 
-// "Start from default" button — picks the first declared tag on the dataset.
-// Mirrors the spec's single-tag template `^{TAG}N{0:2}(R1:*) \ ^N{20}(R2:*)`,
-// avoiding the magic-string default that would fail validation immediately.
 const canSeedDefault = computed(
   () => declaredTags.value.length > 0 && !app.model.data.tagPattern.trim(),
 );
 function seedDefault() {
   const tag = declaredTags.value[0];
   if (!tag) return;
-  const spacer = declaredTags.value.includes("20") ? "N{20:20}" : "N{20}";
-  app.model.data.tagPattern = `^{${tag}}N{0:2}(R1:*)\\^${spacer}(R2:*)`;
+  app.model.data.tagPattern = `^{${tag}}N{0:2}(R1:*)\\^N{20:20}(R2:*)`;
 }
 </script>
 
@@ -139,7 +135,7 @@ function seedDefault() {
       </ul>
       <p>
         Example with one tag:
-        <code>^{P5}N{0:2}(R1:*)\^N{20}(R2:*)</code>. With dual-index:
+        <code>^{P5}N{0:2}(R1:*)\^N{20:20}(R2:*)</code>. With dual-index:
         <code>^{P5}(R1:*)\^{P7}(R2:*)</code>.
       </p>
       <p>

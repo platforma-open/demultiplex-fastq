@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import type { BlockData, platforma } from "@platforma-open/milaboratories.demultiplex-fastq.model";
 import { SamplesAndDataBlockPointer } from "@platforma-open/milaboratories.samples-and-data";
@@ -180,6 +181,7 @@ blockTest(
 
     expect(outputs.barcodeOverlaps).toEqual({
       isPaired: true,
+      total: 1,
       tags: ["BC"],
       pairs: [
         {
@@ -199,41 +201,29 @@ blockTest(
       inputRef,
       "^{BC}(R1:GG*)\\^(R2:*)",
     );
-    expect(captured.barcodeOverlaps).toEqual({ isPaired: true, tags: ["BC"], pairs: [] });
+    expect(captured.barcodeOverlaps).toEqual({ isPaired: true, total: 0, tags: ["BC"], pairs: [] });
     expect(matchedBySample(captured)[longId]).toBe(1);
   },
 );
 
-blockTest(
-  "a wildcard extension cannot take concrete reads from QC or the exported FASTQ",
-  { timeout: 600000 },
-  async ({ rawPrj: project, helpers, expect, pl, ml, createTree }) => {
-    const {
-      sampleIds: [shortId],
-    } = await addMultiplexedSamples(project, helpers, "prefix_barcodes", [
-      { label: "short", barcode: "acgtacg" },
-      { label: "wildcard", barcode: "ACGTACGTNG" },
-    ]);
-    const blockId = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
-    const inputRef = await firstOptionRef(project, blockId);
-    // Exercise the default pattern through the model, including the fixed N{20} repeat.
-    const outputs = await runDemux(
-      project,
-      helpers,
-      blockId,
-      inputRef,
-      "^{BC}N{0:2}(R1:*)\\^N{20}(R2:*)",
-    );
-    expect(matchedBySample(outputs)[shortId]).toBe(70);
+function sequences(gzipped: Uint8Array): string[] {
+  const lines = gunzipSync(gzipped).toString().trimEnd().split("\n");
+  if (lines.length % 4 !== 0) throw new Error("Incomplete FASTQ record");
+  return lines.filter((_, i) => i % 4 === 1);
+}
 
-    // MiTool can report a match even when the captured key has no export.
-    for (const mate of ["R1", "R2"]) {
+// Sample counts alone do not prove that the workflow exported the matched reads.
+const fastqTest = blockTest.extend<{
+  exportedReads: (blockId: string, sampleId: string, mate: string) => Promise<string[]>;
+}>({
+  exportedReads: async ({ rawPrj: project, pl, ml, createTree }, use) => {
+    await use(async (blockId, sampleId, mate) => {
       const file = await pl.withReadTx("readExportedFastq", async (tx) => {
         let resourceId = project.rid;
         for (const fieldName of [
           `${blockId}-prodOutput`,
           "demultiplexedFastq",
-          JSON.stringify([shortId, mate]),
+          JSON.stringify([sampleId, mate]),
         ]) {
           const { value } = await tx.getField({ resourceId, fieldName });
           resourceId = ML.ensureSignedResourceIdNotNull(value);
@@ -245,9 +235,89 @@ blockTest(
         ml.internalDriverKit.blobDriver.getOnDemandBlob(tree.entry()),
         30000,
       );
-      const fastq = gunzipSync(await ml.internalDriverKit.blobDriver.getContent(handle)).toString();
-      expect(fastq.trimEnd().split("\n")).toHaveLength(70 * 4);
+      return sequences(await ml.internalDriverKit.blobDriver.getContent(handle));
+    });
+  },
+});
+
+fastqTest(
+  "a wildcard extension cannot take concrete reads from QC or the exported FASTQ",
+  { timeout: 600000 },
+  async ({ rawPrj: project, helpers, expect, exportedReads }) => {
+    const {
+      sampleIds: [shortId],
+    } = await addMultiplexedSamples(project, helpers, "prefix_barcodes", [
+      { label: "short", barcode: "acgtacg" },
+      { label: "wildcard", barcode: "ACGTACGTNG" },
+    ]);
+    const blockId = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
+    const inputRef = await firstOptionRef(project, blockId);
+    // Exercise the default pattern through the model, including the fixed N{20:20} repeat.
+    const outputs = await runDemux(
+      project,
+      helpers,
+      blockId,
+      inputRef,
+      "^{BC}N{0:2}(R1:*)\\^N{20:20}(R2:*)",
+    );
+    expect(matchedBySample(outputs)[shortId]).toBe(70);
+
+    for (const mate of ["R1", "R2"]) {
+      expect(await exportedReads(blockId, shortId, mate)).toHaveLength(70);
     }
+  },
+);
+
+fastqTest(
+  "QC and both exported mates include both barcodes of one sample",
+  { timeout: 600000 },
+  async ({ rawPrj: project, helpers, expect, exportedReads }) => {
+    const {
+      sampleIds: [sampleId],
+    } = await addMultiplexedSamples(project, helpers, "crossover", [
+      { label: "pooled", barcode: "A", extraIndices: ["GATCGTA", "CTAGCAT"] },
+    ]);
+    const id = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
+    const input = await firstOptionRef(project, id);
+    const outputs = await runDemux(project, helpers, id, input, "^{Index}(R1:*)\\^(R2:*)", [
+      "BC",
+      "Index",
+    ]);
+    expect(matchedBySample(outputs)).toEqual({ [sampleId]: 45 + 25 });
+
+    // Buckets may reorder, but mates must stay paired and each insert must appear once.
+    const pairs = (r1: string[], r2: string[]) => {
+      expect(r1).toHaveLength(r2.length);
+      return r1.map((read, i) => [read, r2[i]]).sort();
+    };
+    const r1 = sequences(await readFile("./assets/crossover_R1.fastq.gz"));
+    const r2 = sequences(await readFile("./assets/crossover_R2.fastq.gz"));
+    const actual = pairs(
+      await exportedReads(id, sampleId, "R1"),
+      await exportedReads(id, sampleId, "R2"),
+    );
+    expect(actual).toEqual(
+      pairs(
+        r1.map((read) => read.slice(7)),
+        r2,
+      ),
+    );
+  },
+);
+
+blockTest(
+  "omitting a distinguishing index rejects a projected barcode shared by two samples",
+  { timeout: 300000 },
+  async ({ rawPrj: project, helpers, expect }) => {
+    await addMultiplexedSamples(project, helpers, "prefix_barcodes", [
+      { label: "first", barcode: "ACGTACG", extraIndices: ["AA"] },
+      { label: "second", barcode: "ACGTACG", extraIndices: ["CC"] },
+    ]);
+    const id = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
+    const input = await firstOptionRef(project, id);
+    await expect(
+      runDemux(project, helpers, id, input, "^{BC}(R1:*)\\^(R2:*)", ["BC", "Index"]),
+    ).rejects.toThrow("barcode-tuple conflict");
   },
 );
 

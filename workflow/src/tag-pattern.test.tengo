@@ -30,3 +30,9 @@ Test_expand_singleEndHasNoR2Side := func() {
 		tagPattern.expand("^{S1}(R1:*)", "", ["S1"], ["ACCTTCG"]),
 		"single-end pattern captures every tag")
 }
+
+Test_expand_mixedTagsInReverseMateOrder := func() {
+	test.isEqual("^(S2:TT)(S1:AA)(R1:*)\\^(S3:CC)AA(R2:*)",
+		tagPattern.expand("^{S2}{S1}(R1:*)", "^{S3}{S1}(R2:*)", ["S1", "S2", "S3"], ["AA", "TT", "CC"]),
+		"R2-only tags are captured and shared tags stay literal regardless of order")
+}

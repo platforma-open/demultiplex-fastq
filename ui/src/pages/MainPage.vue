@@ -196,9 +196,6 @@ const rows = computed<GroupRow[]>(() => {
   }));
 });
 
-const MAX_OVERLAP_LINES = 20;
-
-// One line per sample pair a read can match both of, capped at MAX_OVERLAP_LINES.
 const barcodeOverlapLines = computed<string[]>(() => {
   const overlaps = app.model.outputs.barcodeOverlaps;
   if (!overlaps) return [];
@@ -210,13 +207,11 @@ const barcodeOverlapLines = computed<string[]>(() => {
       .join(", ")})`;
   // Single-end alternatives are scored by MiTool, independent of paired tie order.
   const relation = overlaps.isPaired ? "may lose reads to" : "overlaps with";
-  const lines = overlaps.pairs
-    .slice(0, MAX_OVERLAP_LINES)
-    .map(
-      (p) =>
-        `${groupLabels[p.sampleGroupId] ?? p.sampleGroupId}: ${side(p.from)} ${relation} ${side(p.to)}`,
-    );
-  const hidden = overlaps.pairs.length - lines.length;
+  const lines = overlaps.pairs.map(
+    (p) =>
+      `${groupLabels[p.sampleGroupId] ?? p.sampleGroupId}: ${side(p.from)} ${relation} ${side(p.to)}`,
+  );
+  const hidden = overlaps.total - lines.length;
   return hidden > 0 ? [...lines, `…and ${hidden} more ${hidden === 1 ? "pair" : "pairs"}`] : lines;
 });
 

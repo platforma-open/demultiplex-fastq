@@ -96,7 +96,7 @@ self.body(func(inputs) {
 			continue
 		}
 
-		flat = qcAccumulate.addPerSampleMatched(flat, sampleGroupId, perSample, t2s)
+		qcAccumulate.addPerSampleMatched(flat, sampleGroupId, perSample, t2s)
 	}
 
 	payload := {

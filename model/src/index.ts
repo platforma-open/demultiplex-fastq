@@ -74,6 +74,7 @@ export type OverlapSide = { sampleId: string; barcodes: string[] };
 // Potential overlaps within a group. MiTool tries `to` before `from` for
 // paired reads. Barcode values follow `tags` order.
 export type BarcodeOverlaps = {
+  total: number;
   isPaired: boolean;
   tags: string[];
   pairs: { sampleGroupId: string; from: OverlapSide; to: OverlapSide }[];

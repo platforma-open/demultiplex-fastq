@@ -219,12 +219,12 @@ self.body(func(inputs) {
 	// Row order is mitool's alternative order in demux-group, which decides the sample
 	// when a read matches more than one row.
 	runs := barcodeOrder.fixedRuns(canonicalPattern, canonicalNames)
-	overlapPairs := []
+	overlaps := { isPaired: isPaired, tags: usedTags, total: 0, pairs: [] }
 	for groupId in maps.getKeys(perGroupRows) {
 		perGroupRows[groupId] = barcodeOrder.orderRows(perGroupRows[groupId])
-		overlapPairs += barcodeOrder.prefixOverlaps(groupId, perGroupRows[groupId], runs)
+		barcodeOrder.addPrefixOverlaps(overlaps, groupId, perGroupRows[groupId], runs)
 	}
-	barcodeOverlaps := smart.createJsonResource({ isPaired: isPaired, tags: usedTags, pairs: overlapPairs })
+	barcodeOverlaps := smart.createJsonResource(overlaps)
 
 	// Axis-value sets that show up in the demultiplexed outputs. Stamped into
 	// `pl7.app/axisKeys/$idx` annotations on every exported column so
