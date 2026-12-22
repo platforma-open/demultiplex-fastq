@@ -208,11 +208,13 @@ const barcodeOverlapLines = computed<string[]>(() => {
     `${sampleLabels[s.sampleId] ?? s.sampleId} (${s.barcodes
       .map((b, i) => `${overlaps.tags[i]}=${b}`)
       .join(", ")})`;
+  // Single-end alternatives are scored by MiTool, independent of paired tie order.
+  const relation = overlaps.isPaired ? "may lose reads to" : "overlaps with";
   const lines = overlaps.pairs
     .slice(0, MAX_OVERLAP_LINES)
     .map(
       (p) =>
-        `${groupLabels[p.sampleGroupId] ?? p.sampleGroupId}: ${side(p.from)} may lose reads to ${side(p.to)}`,
+        `${groupLabels[p.sampleGroupId] ?? p.sampleGroupId}: ${side(p.from)} ${relation} ${side(p.to)}`,
     );
   const hidden = overlaps.pairs.length - lines.length;
   return hidden > 0 ? [...lines, `…and ${hidden} more ${hidden === 1 ? "pair" : "pairs"}`] : lines;

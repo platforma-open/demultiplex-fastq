@@ -9,7 +9,7 @@ demuxProcessTpl := assets.importTemplate(":demux-process")
 
 wf.body(func(args) {
 	ll.assert(!is_undefined(args.inputRef), "multiplexing rules column is required")
-	ll.assert(!is_undefined(args.tagPattern) && args.tagPattern != "", "tag pattern is required")
+	ll.assert(!is_undefined(args.canonicalPattern) && args.canonicalPattern != "", "tag pattern is required")
 	ll.assert(!is_undefined(args.usedTags) && len(args.usedTags) > 0, "usedTags is required")
 
 	blockId := wf.blockId().getDataAsJson()
@@ -37,7 +37,7 @@ wf.body(func(args) {
 		bundle: bundle,
 		params: smart.createJsonResource({
 			blockId: blockId,
-			tagPattern: args.tagPattern,
+			canonicalPattern: args.canonicalPattern,
 			usedTags: args.usedTags,
 			limitInput: args.limitInput,
 			perProcessMemGB: args.perProcessMemGB,

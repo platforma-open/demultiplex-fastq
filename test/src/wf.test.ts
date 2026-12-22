@@ -33,7 +33,7 @@ async function firstOptionRef(project: ML.Project, blockId: string): Promise<PlR
 
 type MultiplexedSample = { label: string; barcode: string; extraIndices?: string[] };
 
-// Adds and runs Samples & Data with one paired-end group read from
+// Adds and runs Samples & Data with one group read from
 // `assets/<fixture>_R{1,2}.fastq.gz`: optional extra rules differ only on a second index. Returns the
 // group id and the sample ids in `samples` order.
 async function addMultiplexedSamples(
@@ -41,6 +41,7 @@ async function addMultiplexedSamples(
   helpers: RawHelpers,
   fixture: string,
   samples: MultiplexedSample[],
+  { paired = true, indexTag = "Index" } = {},
 ): Promise<{ groupId: string; sampleIds: string[] }> {
   const dual = samples.some((sample) => sample.extraIndices);
   const sndBlockId = await project.addBlock("Samples & Data", SamplesAndDataBlockPointer);
@@ -48,7 +49,9 @@ async function addMultiplexedSamples(
   const sampleIds = samples.map(() => uniquePlId());
   const labels = Object.fromEntries(sampleIds.map((id, i) => [id, samples[i].label]));
   const r1Handle = await helpers.getLocalFileHandle(`./assets/${fixture}_R1.fastq.gz`);
-  const r2Handle = await helpers.getLocalFileHandle(`./assets/${fixture}_R2.fastq.gz`);
+  const reads = paired
+    ? { R1: r1Handle, R2: await helpers.getLocalFileHandle(`./assets/${fixture}_R2.fastq.gz`) }
+    : { R1: r1Handle };
 
   await project.mutateBlockStorage(sndBlockId, {
     operation: "update-block-data",
@@ -63,18 +66,18 @@ async function addMultiplexedSamples(
           label: "Multiplexed",
           content: {
             type: "MultiplexedFastq",
-            readIndices: ["R1", "R2"],
+            readIndices: Object.keys(reads),
             gzipped: true,
             groupLabels: { [groupId]: "Pool" },
             sampleGroups: { [groupId]: labels },
-            data: { [groupId]: { R1: r1Handle, R2: r2Handle } },
-            barcodeTags: dual ? ["BC", "Index"] : ["BC"],
+            data: { [groupId]: reads },
+            barcodeTags: dual ? ["BC", indexTag] : ["BC"],
             barcodeRules: samples.flatMap(({ label, barcode, extraIndices }, i) =>
               (extraIndices ?? ["A"]).map((index) => ({
                 ruleId: `r-${label}-${index}`,
                 sampleGroupId: groupId,
                 sampleId: sampleIds[i],
-                barcodes: dual ? { BC: barcode, Index: index } : { BC: barcode },
+                barcodes: dual ? { BC: barcode, [indexTag]: index } : { BC: barcode },
               })),
             ),
           },
@@ -97,12 +100,13 @@ async function runDemux(
   blockId: string,
   inputRef: PlRef,
   tagPattern: string,
+  inputBarcodeTags = ["BC"],
 ) {
   await project.mutateBlockStorage(blockId, {
     operation: "update-block-data",
     value: {
       inputRef,
-      inputBarcodeTags: ["BC"],
+      inputBarcodeTags,
       inputNucleotidesOnly: true,
       tagPattern,
       limitInput: 100000,
@@ -142,7 +146,7 @@ blockTest("empty inputs", { timeout: 20000 }, async ({ rawPrj: project, expect }
 //   10 reads TGCATGC    (7 nt)  — "other", unrelated control
 // Every read matches its own barcode exactly. Inserts after "short" never start with TTG.
 blockTest(
-  "barcodes of different lengths, one a prefix of another",
+  "mixed-case prefix rules keep all reads and report one overlap after projection",
   { timeout: 600000 },
   async ({ rawPrj: project, helpers, expect }) => {
     const {
@@ -151,7 +155,7 @@ blockTest(
     } = await addMultiplexedSamples(project, helpers, "prefix_barcodes", [
       // Projecting away Index must produce one warning, not five times four.
       { label: "short", barcode: "ACGTACG", extraIndices: ["AA", "AC", "AG", "AT", "CA"] },
-      { label: "long", barcode: "ACGTACGTTG", extraIndices: ["AA", "AC", "AG", "AT"] },
+      { label: "long", barcode: "acgtacgttg", extraIndices: ["AA", "AC", "AG", "AT"] },
       { label: "other", barcode: "TGCATGC" },
     ]);
     const demuxBlockId = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
@@ -175,6 +179,7 @@ blockTest(
     });
 
     expect(outputs.barcodeOverlaps).toEqual({
+      isPaired: true,
       tags: ["BC"],
       pairs: [
         {
@@ -194,7 +199,7 @@ blockTest(
       inputRef,
       "^{BC}(R1:GG*)\\^(R2:*)",
     );
-    expect(captured.barcodeOverlaps).toEqual({ tags: ["BC"], pairs: [] });
+    expect(captured.barcodeOverlaps).toEqual({ isPaired: true, tags: ["BC"], pairs: [] });
     expect(matchedBySample(captured)[longId]).toBe(1);
   },
 );
@@ -206,7 +211,7 @@ blockTest(
     const {
       sampleIds: [shortId],
     } = await addMultiplexedSamples(project, helpers, "prefix_barcodes", [
-      { label: "short", barcode: "ACGTACG" },
+      { label: "short", barcode: "acgtacg" },
       { label: "wildcard", barcode: "ACGTACGTNG" },
     ]);
     const blockId = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
@@ -284,5 +289,67 @@ blockTest(
       "^{BC}(R1:*)\\^{BC}(R2:*)",
     );
     expect(matchedBySample(both)).toEqual({ [aId]: 30, [bId]: 20 });
+  },
+);
+
+blockTest(
+  "a repeated wildcard cannot reassign crossover pairs by R1 alone",
+  { timeout: 300000 },
+  async ({ rawPrj: project, helpers, expect }) => {
+    await addMultiplexedSamples(project, helpers, "crossover", [
+      { label: "a", barcode: "GATCGTA" },
+      { label: "b", barcode: "CTAGCAT" },
+      { label: "wild", barcode: "nnnnnnn" },
+    ]);
+    const id = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
+    const input = await firstOptionRef(project, id);
+    await expect(runDemux(project, helpers, id, input, "^{BC}(R1:*)\\^{BC}(R2:*)")).rejects.toThrow(
+      "Remove N from its barcodes",
+    );
+  },
+);
+
+blockTest(
+  "single-end overlaps are marked for neutral display",
+  { timeout: 600000 },
+  async ({ rawPrj: project, helpers, expect }) => {
+    await addMultiplexedSamples(
+      project,
+      helpers,
+      "prefix_barcodes",
+      [
+        { label: "short", barcode: "ACGTACG" },
+        { label: "wild", barcode: "ACGTACGTNG" },
+      ],
+      { paired: false },
+    );
+    const id = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
+    const input = await firstOptionRef(project, id);
+    const outputs = await runDemux(project, helpers, id, input, "^{BC}(R1:*)");
+    expect(outputs.barcodeOverlaps?.isPaired).toBe(false);
+    expect(outputs.barcodeOverlaps?.pairs).toHaveLength(1);
+  },
+);
+
+blockTest(
+  "a saved numeric tag after a literal still contributes to the sample key",
+  { timeout: 600000 },
+  async ({ rawPrj: project, helpers, expect }) => {
+    const {
+      sampleIds: [sampleId],
+    } = await addMultiplexedSamples(
+      project,
+      helpers,
+      "prefix_barcodes",
+      [{ label: "sample", barcode: "TACG", extraIndices: ["CG"] }],
+      { indexTag: "2" },
+    );
+    const id = await project.addBlock("FASTQ Demultiplexing", myBlockSpec);
+    const input = await firstOptionRef(project, id);
+    const outputs = await runDemux(project, helpers, id, input, "^A{2}{BC}(R1:*)\\^(R2:*)", [
+      "2",
+      "BC",
+    ]);
+    expect(matchedBySample(outputs)).toEqual({ [sampleId]: 70 });
   },
 );

@@ -1,12 +1,5 @@
-// Ephemeral orchestration template. Decodes the multiplexing rules column,
-// rewrites everything user-facing into mitool's canonical S<i> form, then
-// dispatches per-group `mitool parse` and per-sample `mitool export-fastq`.
-//
-// User tag names never reach mitool — the rewrite is total. mitool's TagType
-// classifier marks tag names that start with `S` as Sample tags, which enables
-// multi-tag auto-split where output mics are named `<v_S1>_<v_S2>...result.mic`.
-// We pre-rewrite the pattern and project per-row barcodes into S-index order
-// here, so demux-group only ever sees canonical data.
+// Project rules into the model's sorted S-tag order. MiTool uses those
+// tags to split files by barcode tuple, which we then export by sample.
 
 self := import("@platforma-sdk/workflow-tengo:tpl")
 render := import("@platforma-sdk/workflow-tengo:render")
@@ -25,7 +18,6 @@ exportBySampleTpl := assets.importTemplate(":export-by-sample")
 flattenWithGroupTpl := assets.importTemplate(":flatten-with-group")
 qcTpl := assets.importTemplate(":qc")
 barcodeOrder := import(":barcode-order")
-patterns := import(":tag-pattern")
 
 self.defineOutputs(
 	"demultiplexedFastqSpec", "demultiplexedFastqData",
@@ -57,7 +49,7 @@ self.body(func(inputs) {
 	bundle := inputs.bundle
 	params := inputs.params
 	blockId := params.blockId
-	tagPattern := params.tagPattern
+	canonicalPattern := params.canonicalPattern
 	usedTags := params.usedTags
 	limitInput := params.limitInput
 	perProcessMemGB := params.perProcessMemGB
@@ -126,14 +118,13 @@ self.body(func(inputs) {
 		"multiplexing rules column has barcodeNucleotidesOnly=%v — FASTQ Demultiplexing requires nucleotide barcodes",
 		nucleotidesOnly)
 
-	// usedTags is lex-sorted by the model — its position in the sorted list
-	// defines the S-tag index. Both the pattern and the per-row barcode tuples
-	// are projected into S-index order before reaching demux-group.
 	canonicalNames := []
-	for i, _ in usedTags {
-		canonicalNames = append(canonicalNames, "S" + string(i + 1))
+	repeated := {}
+	for i, tag in usedTags {
+		name := "S" + string(i + 1)
+		canonicalNames = append(canonicalNames, name)
+		repeated[tag] = text.count(canonicalPattern, "{" + name + "}") > 1
 	}
-	canonicalPattern := patterns.canonicalize(tagPattern, usedTags, canonicalNames)
 
 	// Decode rules: { json([groupId, sampleId]) -> JSON-encoded Array<Record<TagName, Barcode>> }.
 	// Project to usedTags only, drop incomplete alternatives, accumulate per group.
@@ -173,11 +164,16 @@ self.body(func(inputs) {
 					incomplete = true
 					break
 				}
-				vs := string(v)
+				// MiTool keys captured reads by uppercase bases.
+				vs := text.to_upper(string(v))
 				if vs == "" {
 					incomplete = true
 					break
 				}
+				// N would match independently on each mate, letting a crossover
+				// fall through to a wildcard rule and get assigned by R1 alone.
+				ll.assert(!repeated[t] || !text.contains(vs, "N"),
+					"Tag {%s} is required on both mates. Remove N from its barcodes or use the tag on only one mate.", t)
 				values = append(values, vs)
 			}
 			if incomplete {
@@ -228,7 +224,7 @@ self.body(func(inputs) {
 		perGroupRows[groupId] = barcodeOrder.orderRows(perGroupRows[groupId])
 		overlapPairs += barcodeOrder.prefixOverlaps(groupId, perGroupRows[groupId], runs)
 	}
-	barcodeOverlaps := smart.createJsonResource({ tags: usedTags, pairs: overlapPairs })
+	barcodeOverlaps := smart.createJsonResource({ isPaired: isPaired, tags: usedTags, pairs: overlapPairs })
 
 	// Axis-value sets that show up in the demultiplexed outputs. Stamped into
 	// `pl7.app/axisKeys/$idx` annotations on every exported column so

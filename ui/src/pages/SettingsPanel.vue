@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { InputFacts } from "@platforma-open/milaboratories.demultiplex-fastq.model";
-import { parsePlaceholders, refKey } from "@platforma-open/milaboratories.demultiplex-fastq.model";
+import { parseTagPattern, refKey } from "@platforma-open/milaboratories.demultiplex-fastq.model";
 import type { PlRef } from "@platforma-sdk/model";
 import type { ListOption } from "@platforma-sdk/ui-vue";
 import {
@@ -61,17 +61,10 @@ const inputRefError = computed<string | undefined>(() => {
 // Run. args is the authoritative gate; this is UX.
 const tagPatternError = computed<string | undefined>(() => {
   if (!app.model.data.inputRef) return undefined;
-  const pattern = (app.model.data.tagPattern ?? "").replace(/\s+/g, "");
-  if (!pattern) return undefined;
-  const { used, duplicate } = parsePlaceholders(pattern);
-  if (duplicate) return `Tag {${duplicate}} appears more than once on the same read.`;
-  if (used.length === 0) return "Pattern must reference at least one barcode tag, e.g. {P5}.";
-  const declared = new Set(declaredTags.value);
-  const unknown = used.filter((t) => !declared.has(t));
-  if (unknown.length > 0) {
-    return `Unknown tag(s): ${unknown.map((t) => `{${t}}`).join(", ")}. Declared on this dataset: ${declaredTags.value.join(", ") || "(none)"}.`;
-  }
-  return undefined;
+  const pattern = app.model.data.tagPattern;
+  if (!pattern?.trim()) return undefined;
+  const parsed = parseTagPattern(pattern, declaredTags.value);
+  return "error" in parsed ? parsed.error : undefined;
 });
 
 const tagPatternHelper = computed<string | undefined>(() => {
@@ -91,7 +84,8 @@ const canSeedDefault = computed(
 function seedDefault() {
   const tag = declaredTags.value[0];
   if (!tag) return;
-  app.model.data.tagPattern = `^{${tag}}N{0:2}(R1:*)\\^N{20}(R2:*)`;
+  const spacer = declaredTags.value.includes("20") ? "N{20:20}" : "N{20}";
+  app.model.data.tagPattern = `^{${tag}}N{0:2}(R1:*)\\^${spacer}(R2:*)`;
 }
 </script>
 
@@ -127,11 +121,13 @@ function seedDefault() {
           <code>{TagName}</code> — placeholder for one of the dataset's declared barcode tags. Each
           placeholder is filled with the per-sample barcode value from the multiplexing rules.
           Putting the same tag on both reads (<code>^{BC}(R1:*)\^{BC}(R2:*)</code>) keeps only read
-          pairs that carry that sample's barcode on both mates.
+          pairs that carry that sample's barcode on both mates. Both-mate tags require barcodes
+          without N.
         </li>
         <li>
           <code>N{n:m}</code> — run of <em>n</em> to <em>m</em> arbitrary bases (use
-          <code>N{k}</code> for exactly <em>k</em>).
+          <code>N{k}</code> for exactly <em>k</em>). If <em>k</em> is also a barcode tag, use
+          <code>N{k:k}</code> for the repeat.
         </li>
         <li>
           <code>(R1:*)</code> / <code>(R2:*)</code> — capture the remaining bases as the output R1 /
