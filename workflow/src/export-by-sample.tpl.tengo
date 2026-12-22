@@ -20,6 +20,7 @@ self := import("@platforma-sdk/workflow-tengo:tpl")
 ll := import("@platforma-sdk/workflow-tengo:ll")
 smart := import("@platforma-sdk/workflow-tengo:smart")
 resources := import(":resources")
+execLimits := import("@platforma-sdk/workflow-tengo:exec.limits")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 pcolumn := import("@platforma-sdk/workflow-tengo:pframes.pcolumn")
 maps := import("@platforma-sdk/workflow-tengo:maps")
@@ -112,13 +113,6 @@ self.body(func(inputs) {
 	progressPrefix := "[==MITOOL_PROGRESS==]"
 	fastqBuilder := pcolumn.resourceMapBuilder(2)
 
-	cpuCount := 4
-	if !is_undefined(perProcessCPUs) {
-		cpuCount = perProcessCPUs
-	}
-	// Measured need is flat.
-	memBytes := resources.memoryBytes(perProcessMemGB, 4)
-
 	for sampleId in maps.getKeys(sampleToMics) {
 		micEntries := sampleToMics[sampleId]
 		// Deterministic input order — groupKey first, then fileName.
@@ -129,12 +123,10 @@ self.body(func(inputs) {
 			return a.fileName < b.fileName
 		})
 
-		exportCmd := resources.builder().
+		exportCmd := resources.builder(resources.exportFastq, perProcessCPUs, perProcessMemGB, execLimits.oomFallbacksSupported).
 			printErrStreamToStdout().
 			env("MI_PROGRESS_PREFIX", progressPrefix).
 			software(mitoolSw).
-			cpu(cpuCount).
-			mem(memBytes).
 			arg("export-fastq").
 			arg("--output-file").arg("R1.fastq.gz").arg("R1").saveFile("R1.fastq.gz")
 

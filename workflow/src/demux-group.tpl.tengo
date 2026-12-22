@@ -24,6 +24,7 @@ self := import("@platforma-sdk/workflow-tengo:tpl.light")
 ll := import("@platforma-sdk/workflow-tengo:ll")
 smart := import("@platforma-sdk/workflow-tengo:smart")
 resources := import(":resources")
+execLimits := import("@platforma-sdk/workflow-tengo:exec.limits")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 pConstants := import("@platforma-sdk/workflow-tengo:pframes.constants")
 pcolumn := import("@platforma-sdk/workflow-tengo:pframes.pcolumn")
@@ -149,18 +150,10 @@ self.body(func(inputs) {
 	// File-set regex collects whatever mitool actually writes — barcodes with
 	// zero hits produce no file, so pre-declared per-tuple saveFile would
 	// reference non-existent files.
-	cpuCount := 8
-	if !is_undefined(perProcessCPUs) {
-		cpuCount = perProcessCPUs
-	}
-	memBytes := resources.memoryBytes(perProcessMemGB, 32)
-
-	parse := resources.builder().
+	parse := resources.builder(resources.parse, perProcessCPUs, perProcessMemGB, execLimits.oomFallbacksSupported).
 		printErrStreamToStdout().
 		env("MI_PROGRESS_PREFIX", progressPrefix).
 		software(mitoolSw).
-		cpu(cpuCount).
-		mem(memBytes).
 		arg("parse").
 		arg("--pattern").arg(expandedPattern).
 		arg("--threads").argWithVar("{system.cpu}").

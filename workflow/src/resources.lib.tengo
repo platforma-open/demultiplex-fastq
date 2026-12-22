@@ -1,22 +1,25 @@
 exec := import("@platforma-sdk/workflow-tengo:exec")
-execLimits := import("@platforma-sdk/workflow-tengo:exec.limits")
 execConstants := import("@platforma-sdk/workflow-tengo:exec.constants")
 units := import("@platforma-sdk/workflow-tengo:units")
 
-// The retry planner accepts integer bytes, including for fractional GiB settings.
-memoryBytes := func(overrideGiB, defaultGiB) {
-	memGiB := is_undefined(overrideGiB) ? defaultGiB : overrideGiB
-	return int(memGiB * units.GiB)
-}
-
-builder := func() {
-	cmd := exec.builder()
+builder := func(defaults, cpu, memGiB, supportsRetry) {
+	queue := execConstants.HEAVY_QUEUE
+	// The retry planner accepts integer bytes, including for fractional GiB settings.
+	mem := int((is_undefined(memGiB) ? defaults.memGiB : memGiB) * units.GiB)
+	cmd := exec.builder().resources({
+		queue: queue,
+		onCPU: { cpu: is_undefined(cpu) ? defaults.cpu : cpu, ram: mem }
+	})
 	// Without OOM reporting, oomRetry() starts with the largest retry
 	// allocation. Keep the original request on unsupported queues.
-	if execLimits.oomFallbacksSupported(execConstants.HEAVY_QUEUE) {
+	if supportsRetry(queue) {
 		cmd.oomRetry()
 	}
 	return cmd
 }
 
-export { builder: builder, memoryBytes: memoryBytes }
+export {
+	builder: builder,
+	parse: { cpu: 8, memGiB: 32 },
+	exportFastq: { cpu: 4, memGiB: 4 }
+}
