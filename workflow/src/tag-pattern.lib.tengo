@@ -1,0 +1,24 @@
+// Expands one barcode row into a mitool read pattern.
+// `{S<i>}` becomes `(S<i>:<value>)`. A tag that is already captured on R1 becomes the
+// bare value on R2: mitool rejects a capture name repeated across mates, and the bare
+// value makes the pair match only when both mates carry the barcode.
+
+text := import("text")
+
+// An empty R2 side denotes single-end input.
+expand := func(r1Side, r2Side, names, values) {
+	for i, name in names {
+		token := "{" + name + "}"
+		capture := "(" + name + ":" + values[i] + ")"
+		if r2Side != "" {
+			replacement := text.contains(r1Side, token) ? values[i] : capture
+			r2Side = text.replace(r2Side, token, replacement, -1)
+		}
+		r1Side = text.replace(r1Side, token, capture, -1)
+	}
+	return r2Side == "" ? r1Side : r1Side + "\\" + r2Side
+}
+
+export {
+	expand: expand
+}

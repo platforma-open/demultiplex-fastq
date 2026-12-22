@@ -53,9 +53,8 @@ type BlockDataV1 = {
 
 export type BlockArgs = {
   inputRef: PlRef;
-  tagPattern: string;
-  // Lex-sorted unique placeholders extracted from `tagPattern`. Workflow uses
-  // these to canonicalise to S1/S2/... before invoking mitool.
+  canonicalPattern: string;
+  // Lex-sorted tag names, corresponding to S1, S2, ... in canonicalPattern.
   usedTags: string[];
   limitInput?: number;
   perProcessMemGB?: number;
@@ -70,6 +69,17 @@ export type InputOptions = {
   factsByRef: Record<string, InputFacts>;
 };
 
+export type OverlapSide = { sampleId: string; barcodes: string[] };
+
+// Potential overlaps within a group. MiTool tries `to` before `from` for
+// paired reads. Barcode values follow `tags` order.
+export type BarcodeOverlaps = {
+  total: number;
+  isPaired: boolean;
+  tags: string[];
+  pairs: { sampleGroupId: string; from: OverlapSide; to: OverlapSide }[];
+};
+
 const DRY_RUN_READS_DEFAULT = 100_000;
 const PER_PROCESS_MEM_GB_DEFAULT = 32;
 const PER_PROCESS_CPUS_DEFAULT = 8;
@@ -78,20 +88,44 @@ const PER_PROCESS_CPUS_DEFAULT = 8;
 // these two semantic fields beyond the `__isRef` tag.
 export const refKey = (ref: PlRef): string => `${ref.blockId}/${ref.name}`;
 
-const PLACEHOLDER_RE = /\{([A-Za-z0-9]+)\}/g;
+// Numeric tag names predate support for fixed counts. Preserve A{2} as A
+// followed by tag 2 when declared, unless an explicit {2} elsewhere already
+// names that tag. A{2:2} always means two bases.
+export function parseTagPattern(
+  raw: string,
+  declared: readonly string[],
+): Pick<BlockArgs, "canonicalPattern" | "usedTags"> | { error: string } {
+  const pattern = raw.replace(/\s+/g, "");
+  const tokens = /[A-Za-z<>]\{([0-9]+)\}|\{([A-Za-z0-9]+)\}/g;
+  const explicit = new Set(Array.from(pattern.matchAll(tokens), (m) => m[2]));
+  const used = new Set<string>();
 
-function parsePlaceholders(pattern: string): { used: string[]; duplicate?: string } {
-  const seen = new Set<string>();
-  const ordered: string[] = [];
-  let m: RegExpExecArray | null;
-  PLACEHOLDER_RE.lastIndex = 0;
-  while ((m = PLACEHOLDER_RE.exec(pattern)) !== null) {
-    const name = m[1];
-    if (seen.has(name)) return { used: ordered, duplicate: name };
-    seen.add(name);
-    ordered.push(name);
+  for (const side of pattern.split("\\")) {
+    const seen = new Set<string>();
+    for (const m of side.matchAll(tokens)) {
+      const name = m[2] ?? m[1];
+      if (m[1] && (!declared.includes(name) || explicit.has(name))) continue;
+      if (seen.has(name))
+        return { error: `Tag {${name}} appears more than once on the same read.` };
+      seen.add(name);
+      used.add(name);
+    }
   }
-  return { used: ordered };
+  if (!used.size) return { error: "Pattern must reference at least one barcode tag, e.g. {P5}." };
+  const usedTags = [...used].sort();
+  const unknown = usedTags.filter((t) => !declared.includes(t));
+  if (unknown.length)
+    return {
+      error: `Unknown tag(s): ${unknown.map((t) => `{${t}}`).join(", ")}. Declared on this dataset: ${declared.join(", ") || "(none)"}.`,
+    };
+  // Replace once so a user tag named S1 cannot rewrite an earlier replacement.
+  const canonicalPattern = pattern.replace(tokens, (token, count: string, tag: string) => {
+    if (count && explicit.has(count)) return token;
+    const index = usedTags.indexOf(tag ?? count);
+    if (index < 0) return token;
+    return (count ? token[0] : "") + `{S${index + 1}}`;
+  });
+  return { canonicalPattern, usedTags };
 }
 
 function parseTagsAnnotation(raw: string | undefined): string[] | undefined {
@@ -152,26 +186,8 @@ export const platforma = BlockModelV3.create({ dataModel, kind })
     if (data.runMode === "dry" && data.limitInput <= 0) {
       throw new Error("Read limit must be a positive integer for Preview mode");
     }
-    // Mitool's tokenizer skips spaces between tokens (Tokenizer.kt) and
-    // disallows them inside tag names — strip everything upfront for a
-    // canonical pattern.
-    const tagPattern = data.tagPattern.replace(/\s+/g, "");
-
-    const { used, duplicate } = parsePlaceholders(tagPattern);
-    if (duplicate) {
-      throw new Error(`Tag placeholder {${duplicate}} appears more than once in the pattern`);
-    }
-    if (used.length === 0) {
-      throw new Error("Tag pattern must reference at least one barcode tag, e.g. {P5}");
-    }
-    const declared = new Set(data.inputBarcodeTags);
-    const unknown = used.filter((t) => !declared.has(t));
-    if (unknown.length > 0) {
-      throw new Error(
-        `Unknown tag placeholder(s): ${unknown.map((t) => `{${t}}`).join(", ")}. ` +
-          `Declared tags on this dataset: ${data.inputBarcodeTags.join(", ") || "(none)"}.`,
-      );
-    }
+    const parsed = parseTagPattern(data.tagPattern, data.inputBarcodeTags);
+    if ("error" in parsed) throw new Error(parsed.error);
     if (!data.inputNucleotidesOnly) {
       throw new Error(
         "Selected dataset's barcodes are not nucleotides — FASTQ Demultiplexing requires " +
@@ -181,8 +197,7 @@ export const platforma = BlockModelV3.create({ dataModel, kind })
 
     return {
       inputRef: data.inputRef,
-      tagPattern,
-      usedTags: [...used].sort(),
+      ...parsed,
       limitInput: data.runMode === "dry" ? data.limitInput : undefined,
       perProcessMemGB: data.perProcessMemGB,
       perProcessCPUs: data.perProcessCPUs,
@@ -265,6 +280,12 @@ export const platforma = BlockModelV3.create({ dataModel, kind })
     ctx.outputs
       ?.resolve({ field: "qcGroupSummary", allowPermanentAbsence: true })
       ?.getDataAsJson<Record<string, { total: number; matched: number }>>(),
+  )
+
+  .output("barcodeOverlaps", (ctx) =>
+    ctx.outputs
+      ?.resolve({ field: "barcodeOverlaps", allowPermanentAbsence: true })
+      ?.getDataAsJson<BarcodeOverlaps>(),
   )
 
   .output("sampleGroupLabels", (ctx) => {

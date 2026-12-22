@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { InputFacts } from "@platforma-open/milaboratories.demultiplex-fastq.model";
-import { refKey } from "@platforma-open/milaboratories.demultiplex-fastq.model";
+import { parseTagPattern, refKey } from "@platforma-open/milaboratories.demultiplex-fastq.model";
 import type { PlRef } from "@platforma-sdk/model";
 import type { ListOption } from "@platforma-sdk/ui-vue";
 import {
@@ -44,21 +44,6 @@ function onInputRefUpdate(ref: PlRef | undefined) {
   app.model.data.inputNucleotidesOnly = facts?.nucleotidesOnly ?? false;
 }
 
-const PLACEHOLDER_RE = /\{([A-Za-z0-9]+)\}/g;
-function parsePlaceholders(pattern: string): { used: string[]; duplicate?: string } {
-  const seen = new Set<string>();
-  const ordered: string[] = [];
-  let m: RegExpExecArray | null;
-  PLACEHOLDER_RE.lastIndex = 0;
-  while ((m = PLACEHOLDER_RE.exec(pattern)) !== null) {
-    const name = m[1];
-    if (seen.has(name)) return { used: ordered, duplicate: name };
-    seen.add(name);
-    ordered.push(name);
-  }
-  return { used: ordered };
-}
-
 // Non-nucleotide barcodes are a property of the dataset, not the pattern —
 // flag on the input dropdown directly so the user sees the issue at the
 // source field. Args still throws for the same condition; UI is the
@@ -76,17 +61,10 @@ const inputRefError = computed<string | undefined>(() => {
 // Run. args is the authoritative gate; this is UX.
 const tagPatternError = computed<string | undefined>(() => {
   if (!app.model.data.inputRef) return undefined;
-  const pattern = (app.model.data.tagPattern ?? "").replace(/\s+/g, "");
-  if (!pattern) return undefined;
-  const { used, duplicate } = parsePlaceholders(pattern);
-  if (duplicate) return `Tag {${duplicate}} appears more than once.`;
-  if (used.length === 0) return "Pattern must reference at least one barcode tag, e.g. {P5}.";
-  const declared = new Set(declaredTags.value);
-  const unknown = used.filter((t) => !declared.has(t));
-  if (unknown.length > 0) {
-    return `Unknown tag(s): ${unknown.map((t) => `{${t}}`).join(", ")}. Declared on this dataset: ${declaredTags.value.join(", ") || "(none)"}.`;
-  }
-  return undefined;
+  const pattern = app.model.data.tagPattern;
+  if (!pattern?.trim()) return undefined;
+  const parsed = parseTagPattern(pattern, declaredTags.value);
+  return "error" in parsed ? parsed.error : undefined;
 });
 
 const tagPatternHelper = computed<string | undefined>(() => {
@@ -97,16 +75,13 @@ const tagPatternHelper = computed<string | undefined>(() => {
   return `Available placeholders: ${declaredTags.value.map((t) => `{${t}}`).join(", ")}.`;
 });
 
-// "Start from default" button — picks the first declared tag on the dataset.
-// Mirrors the spec's single-tag template `^{TAG}N{0:2}(R1:*) \ ^N{20}(R2:*)`,
-// avoiding the magic-string default that would fail validation immediately.
 const canSeedDefault = computed(
   () => declaredTags.value.length > 0 && !app.model.data.tagPattern.trim(),
 );
 function seedDefault() {
   const tag = declaredTags.value[0];
   if (!tag) return;
-  app.model.data.tagPattern = `^{${tag}}N{0:2}(R1:*)\\^N{20}(R2:*)`;
+  app.model.data.tagPattern = `^{${tag}}N{0:2}(R1:*)\\^N{20:20}(R2:*)`;
 }
 </script>
 
@@ -141,10 +116,14 @@ function seedDefault() {
         <li>
           <code>{TagName}</code> — placeholder for one of the dataset's declared barcode tags. Each
           placeholder is filled with the per-sample barcode value from the multiplexing rules.
+          Putting the same tag on both reads (<code>^{BC}(R1:*)\^{BC}(R2:*)</code>) keeps only read
+          pairs that carry that sample's barcode on both mates. Both-mate tags require barcodes
+          without N.
         </li>
         <li>
           <code>N{n:m}</code> — run of <em>n</em> to <em>m</em> arbitrary bases (use
-          <code>N{k}</code> for exactly <em>k</em>).
+          <code>N{k}</code> for exactly <em>k</em>). If <em>k</em> is also a barcode tag, use
+          <code>N{k:k}</code> for the repeat.
         </li>
         <li>
           <code>(R1:*)</code> / <code>(R2:*)</code> — capture the remaining bases as the output R1 /
@@ -156,8 +135,15 @@ function seedDefault() {
       </ul>
       <p>
         Example with one tag:
-        <code>^{P5}N{0:2}(R1:*)\^N{20}(R2:*)</code>. With dual-index:
+        <code>^{P5}N{0:2}(R1:*)\^N{20:20}(R2:*)</code>. With dual-index:
         <code>^{P5}(R1:*)\^{P7}(R2:*)</code>.
+      </p>
+      <p>
+        The main page lists potential barcode overlaps. The check assumes each barcode starts at a
+        fixed position in the read. It does not cover a pattern without <code>^</code>, which can
+        match a barcode anywhere in the read, a variable-length run before a barcode, such as
+        <code>^N{0:2}{P5}</code>, or a barcode after another tag whose barcodes differ in length,
+        such as <code>{P5}{P7}</code> or <code>^{P5}GG{P7}</code>.
       </p>
     </template>
   </PlTextField>

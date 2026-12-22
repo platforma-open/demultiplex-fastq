@@ -1,0 +1,152 @@
+// Ordering and overlap checks over one sampleGroup's barcode rows.
+// A row is { sampleId, values: [v_S1, v_S2, ...], tupleKey }.
+
+slices := import("@platforma-sdk/workflow-tengo:slices")
+text := import("text")
+
+// MiTool keeps the first paired alternative on equal mismatch cost. Prefer
+// concrete tuples: a wildcard captures the observed bases, which need not
+// have a declared export key. Within each class prefer more known bases,
+// then fewer wildcards. All tuples have the same number of separators.
+orderRows := func(rows) {
+	wildcards := {}
+	for r in rows {
+		wildcards[r.tupleKey] = text.count(text.to_upper(r.tupleKey), "N")
+	}
+	return slices.quickSortFn(rows, func(a, b) {
+		an := wildcards[a.tupleKey]
+		bn := wildcards[b.tupleKey]
+		if (an == 0) != (bn == 0) {
+			return an == 0
+		}
+		ak := len(a.tupleKey) - an
+		bk := len(b.tupleKey) - bn
+		if ak != bk {
+			return ak > bk
+		}
+		if an != bn {
+			return an < bn
+		}
+		return a.tupleKey < b.tupleKey
+	})
+}
+
+_base := `[ACGTN](?:\{[0-9:]+\})?`
+
+// Both G{2} and G{2:2} require GG. Stop before a variable or open range.
+_expandRun := func(run) {
+	if run == "" {
+		return ""
+	}
+	out := ""
+	for t in text.re_find(_base, run, -1) {
+		tok := t[0].text
+		if len(tok) == 1 {
+			out += tok
+			continue
+		}
+		bounds := text.split(tok[2:len(tok) - 1], ":")
+		min := bounds[0] == "" ? 0 : int(bounds[0])
+		if len(bounds) > 1 && (bounds[1] == "" || int(bounds[1]) != min) {
+			break
+		}
+		out += text.repeat(tok[:1], min)
+	}
+	return out
+}
+
+// fixedRuns returns, per canonical name, the fixed-length sequence the pattern
+// requires right after each occurrence of its placeholder: bases and N, with
+// X{n} expanded. A run stops at anything of variable or unknown content,
+// including a base with a range such as T{0:2}. Empty runs are left out.
+fixedRuns := func(canonicalPattern, canonicalNames) {
+	// Capture boundaries consume no bases. Keep the enclosed motif, including
+	// any variable-length token that stops the fixed run.
+	pattern := text.re_replace("\\([A-Za-z0-9_]+:|\\)", canonicalPattern, "")
+	out := []
+	for name in canonicalNames {
+		runs := []
+		matches := text.re_find(`\{` + name + `\}((?:` + _base + `)*)`, pattern, -1)
+		if !is_undefined(matches) {
+			for m in matches {
+				run := _expandRun(m[1].text)
+				if run != "" {
+					runs = append(runs, run)
+				}
+			}
+		}
+		out = append(out, runs)
+	}
+	return out
+}
+
+// True when `a` and `b` have different known bases at some position of `a`.
+_conflicts := func(a, b) {
+	for j := 0; j < len(a); j++ {
+		ca := a[j:j + 1]
+		cb := b[j:j + 1]
+		if ca != "N" && cb != "N" && ca != cb {
+			return true
+		}
+	}
+	return false
+}
+
+// True when a read can match both rows exactly. Per tag, one value must be a
+// prefix of the other, N matching any base; the extra bases `ext` of the longer
+// value then sit where the shorter value's alternative expects its fixed run,
+// so a run that differs from `ext + run` at a known base separates the rows.
+// The alternative must match every tag, so one separating tag is enough.
+_overlap := func(a, b, runs) {
+	if a.sampleId == b.sampleId {
+		return false
+	}
+	for i, av in a.values {
+		bv := b.values[i]
+		short := av
+		long := bv
+		if len(av) > len(bv) {
+			short = bv
+			long = av
+		}
+		// N in a barcode matches any base.
+		if _conflicts(short, long) {
+			return false
+		}
+		ext := long[len(short):]
+		for run in runs[i] {
+			if _conflicts(run, ext + run) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Compare rows in paired alternative order. This assumes fixed barcode starts.
+// Count all pairs, but keep only the first 20 across all groups so the warning
+// resource stays small even when most barcodes overlap.
+addPrefixOverlaps := func(summary, sampleGroupId, rows, runs) {
+	for i, to in rows {
+		for j := i + 1; j < len(rows); j++ {
+			from := rows[j]
+			if !_overlap(to, from, runs) {
+				continue
+			}
+			summary.total += 1
+			if len(summary.pairs) < 20 {
+				summary.pairs = append(summary.pairs, {
+					sampleGroupId: sampleGroupId,
+					from: { sampleId: from.sampleId, barcodes: from.values },
+					to: { sampleId: to.sampleId, barcodes: to.values }
+				})
+			}
+		}
+	}
+}
+
+export {
+	orderRows: orderRows,
+	fixedRuns: fixedRuns,
+	addPrefixOverlaps: addPrefixOverlaps
+}
