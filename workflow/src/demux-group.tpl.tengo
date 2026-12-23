@@ -23,7 +23,8 @@
 self := import("@platforma-sdk/workflow-tengo:tpl.light")
 ll := import("@platforma-sdk/workflow-tengo:ll")
 smart := import("@platforma-sdk/workflow-tengo:smart")
-exec := import("@platforma-sdk/workflow-tengo:exec")
+resources := import(":resources")
+execLimits := import("@platforma-sdk/workflow-tengo:exec.limits")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 pConstants := import("@platforma-sdk/workflow-tengo:pframes.constants")
 pcolumn := import("@platforma-sdk/workflow-tengo:pframes.pcolumn")
@@ -33,10 +34,9 @@ text := import("text")
 
 self.defineOutputs("mics", "tupleToSample", "mitoolLog", "reports", "reportJsonContent")
 
-// `memory-from-limits` entrypoint pins JVM `-Xmx` to the requested container
-// memory (`min(ram*85%, ram-2500)` MiB), instead of the `:main` entrypoint's
-// `MaxRAMPercentage=80%` which leaves the JVM ~12.8 GiB heap for a 16 GiB
-// container. mitool parse spikes at end-of-stream when `MultiSampleRun.Writers`
+// Both steps use `memory-from-limits`. For a grant of R MiB, the launcher sets
+// Xms to 0.5R and Xmx to max(min(0.85R, R - 2500), 0.5R).
+// mitool parse spikes at end-of-stream when `MultiSampleRun.Writers`
 // flushes every per-tuple `MicWriter` and `ParseReportAggregator` materialises
 // per-position histograms — the tail-of-run OOM that the platform's K8s OOM
 // retry was masking by re-running with doubled RAM.
@@ -149,21 +149,10 @@ self.body(func(inputs) {
 	// File-set regex collects whatever mitool actually writes — barcodes with
 	// zero hits produce no file, so pre-declared per-tuple saveFile would
 	// reference non-existent files.
-	cpuCount := 8
-	if !is_undefined(perProcessCPUs) {
-		cpuCount = perProcessCPUs
-	}
-	memSpec := "32GiB"
-	if !is_undefined(perProcessMemGB) {
-		memSpec = string(perProcessMemGB) + "GiB"
-	}
-
-	parse := exec.builder().
+	parse := resources.builder(resources.parse, perProcessCPUs, perProcessMemGB, execLimits.oomFallbacksSupported).
 		printErrStreamToStdout().
 		env("MI_PROGRESS_PREFIX", progressPrefix).
 		software(mitoolSw).
-		cpu(cpuCount).
-		mem(memSpec).
 		arg("parse").
 		arg("--pattern").arg(expandedPattern).
 		arg("--threads").argWithVar("{system.cpu}").

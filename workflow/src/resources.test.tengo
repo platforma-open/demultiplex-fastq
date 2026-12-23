@@ -1,0 +1,32 @@
+test := import("@platforma-sdk/workflow-tengo:test")
+resources := import(":resources")
+fallback := import("@platforma-sdk/workflow-tengo:exec.fallback")
+units := import("@platforma-sdk/workflow-tengo:units")
+
+TestProcessMemory := func() {
+	check := func(step, override, expected) {
+		for enabled in [false, true] {
+			cmd := resources.builder(step, undefined, override, func(queue) {
+				test.isEqual("heavy", queue)
+				return enabled
+			})
+			test.isEqual(expected, fallback.ramBytes(cmd._ramRequest()))
+			if enabled {
+				for factor in [2, 4] {
+					cmd = cmd._fallbackEntries().OOM[0].builder
+					test.isEqual(expected * factor, fallback.ramBytes(cmd._ramRequest()))
+				}
+			}
+			test.isTrue(is_undefined(cmd._fallbackEntries()), "no additional retries")
+		}
+	}
+	test.isEqual(8, resources.parse.cpu)
+	test.isEqual(4, resources.exportFastq.cpu)
+	check(resources.parse, undefined, 32 * units.GiB)
+	check(resources.exportFastq, undefined, 32 * units.GiB)
+	for step in [resources.parse, resources.exportFastq] {
+		check(step, 2, 2 * units.GiB)
+		check(step, 64, 64 * units.GiB)
+		check(step, 4.5, 4608 * units.MiB)
+	}
+}

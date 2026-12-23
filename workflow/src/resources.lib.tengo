@@ -1,0 +1,25 @@
+exec := import("@platforma-sdk/workflow-tengo:exec")
+execConstants := import("@platforma-sdk/workflow-tengo:exec.constants")
+units := import("@platforma-sdk/workflow-tengo:units")
+
+builder := func(defaults, cpu, memGiB, supportsRetry) {
+	queue := execConstants.HEAVY_QUEUE
+	// The retry planner accepts integer bytes, including for fractional GiB settings.
+	mem := int((is_undefined(memGiB) ? 32 : memGiB) * units.GiB)
+	cmd := exec.builder().resources({
+		queue: queue,
+		onCPU: { cpu: is_undefined(cpu) ? defaults.cpu : cpu, ram: mem }
+	})
+	// Without OOM reporting, oomRetry() starts with the largest retry
+	// allocation. Keep the original request on unsupported queues.
+	if supportsRetry(queue) {
+		cmd.oomRetry()
+	}
+	return cmd
+}
+
+export {
+	builder: builder,
+	parse: { cpu: 8 },
+	exportFastq: { cpu: 4 }
+}
