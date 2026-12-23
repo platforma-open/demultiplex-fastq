@@ -35,8 +35,7 @@ text := import("text")
 self.defineOutputs("mics", "tupleToSample", "mitoolLog", "reports", "reportJsonContent")
 
 // Both steps use `memory-from-limits`. For a grant of R MiB, the launcher sets
-// Xms to 0.5R and Xmx to max(min(0.85R, R - 2500), 0.5R). At 4 GiB both
-// are 2048 MiB. The main entrypoint uses MaxRAMPercentage=80% instead.
+// Xms to 0.5R and Xmx to max(min(0.85R, R - 2500), 0.5R).
 // mitool parse spikes at end-of-stream when `MultiSampleRun.Writers`
 // flushes every per-tuple `MicWriter` and `ParseReportAggregator` materialises
 // per-position histograms — the tail-of-run OOM that the platform's K8s OOM

@@ -189,8 +189,7 @@ function seedDefault() {
       :maxValue="999999"
     >
       <template #tooltip>
-        Memory budget per demultiplex process (mitool parse and export-fastq). Leave empty to use
-        each step's default: 32 GB for parse, 4 GB for export-fastq.
+        Memory budget per demultiplex process (mitool parse and export-fastq). Default: 32 GB.
       </template>
     </PlNumberField>
 

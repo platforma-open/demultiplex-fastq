@@ -23,10 +23,10 @@ TestProcessMemory := func() {
 	test.isEqual(8, resources.parse.cpu)
 	test.isEqual(4, resources.exportFastq.cpu)
 	check(resources.parse, undefined, 32 * units.GiB)
-	check(resources.exportFastq, undefined, 4 * units.GiB)
+	check(resources.exportFastq, undefined, 32 * units.GiB)
 	for step in [resources.parse, resources.exportFastq] {
 		check(step, 2, 2 * units.GiB)
-		check(step, 8, 8 * units.GiB)
+		check(step, 64, 64 * units.GiB)
 		check(step, 4.5, 4608 * units.MiB)
 	}
 }

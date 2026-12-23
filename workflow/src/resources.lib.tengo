@@ -5,7 +5,7 @@ units := import("@platforma-sdk/workflow-tengo:units")
 builder := func(defaults, cpu, memGiB, supportsRetry) {
 	queue := execConstants.HEAVY_QUEUE
 	// The retry planner accepts integer bytes, including for fractional GiB settings.
-	mem := int((is_undefined(memGiB) ? defaults.memGiB : memGiB) * units.GiB)
+	mem := int((is_undefined(memGiB) ? 32 : memGiB) * units.GiB)
 	cmd := exec.builder().resources({
 		queue: queue,
 		onCPU: { cpu: is_undefined(cpu) ? defaults.cpu : cpu, ram: mem }
@@ -20,6 +20,6 @@ builder := func(defaults, cpu, memGiB, supportsRetry) {
 
 export {
 	builder: builder,
-	parse: { cpu: 8, memGiB: 32 },
-	exportFastq: { cpu: 4, memGiB: 4 }
+	parse: { cpu: 8 },
+	exportFastq: { cpu: 4 }
 }
